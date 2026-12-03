@@ -19,7 +19,7 @@ const countries = countryCodes
 const panel = document.getElementById('panel');
 const summary = document.getElementById('summary');
 const stepNodes = document.querySelectorAll('#steps li');
-const state = { id: '', order: null, country: null, methods: [], method: null, recorded: new Set(), pending: null };
+const state = { id: '', order: null, country: null, plan: null, methods: [], method: null, recorded: new Set(), pending: null };
 
 class UserError extends Error {}
 
@@ -70,6 +70,11 @@ function showPanel(step, label, title, body) {
   setStep(step);
 }
 
+function formatMoney(value, currency) {
+  const text = Number.isInteger(value) ? String(value) : value.toFixed(2);
+  return currency === 'RUB' ? `${text}₽` : `$${text}`;
+}
+
 function mask(name) {
   const clean = String(name || '').replace(/\s*\(.*\)\s*$/, '').replace(/^@/, '');
   return clean ? `${clean.slice(0, 2)}***` : '—';
@@ -89,6 +94,7 @@ function summaryRow(label, value, className) {
 
 function renderSummary() {
   const order = state.order;
+  const plan = state.plan;
   const list = make('dl');
 
   if (!order) {
@@ -96,15 +102,25 @@ function renderSummary() {
     return;
   }
 
-  const status = make('span', `status ${order.paid ? 'status--paid' : 'status--unpaid'}`, order.paid ? 'Paid' : 'Awaiting payment');
+  let label = order.paid ? 'Paid' : order.depositPaid ? 'Deposit paid' : 'Awaiting deposit';
+  if (plan?.phase === 'final') label = 'Awaiting final payment';
 
-  list.append(
-    summaryRow('Order', state.id),
-    summaryRow('Client', mask(order.username)),
-    summaryRow('Amount', order.amount, 'summary__amount'),
-    summaryRow('Status', status)
-  );
+  const done = order.paid || (order.depositPaid && plan?.phase !== 'final');
+  const status = make('span', `status ${done ? 'status--paid' : 'status--unpaid'}`, label);
 
+  list.append(summaryRow('Order', state.id), summaryRow('Client', mask(order.username)));
+
+  if (plan?.total) {
+    list.append(
+      summaryRow('Total', formatMoney(plan.total, plan.currency), 'summary__amount'),
+      summaryRow(`Deposit (${plan.percent}%)`, formatMoney(plan.deposit, plan.currency)),
+      summaryRow('Remaining', formatMoney(plan.remaining, plan.currency))
+    );
+  } else {
+    list.append(summaryRow('Amount', order.amount, 'summary__amount'));
+  }
+
+  list.append(summaryRow('Status', status));
   summary.replaceChildren(list);
 }
 
@@ -168,12 +184,19 @@ async function loadOrder(id) {
 
   if (!data.found) throw new UserError('Order not found. Check the number and try again.');
 
-  Object.assign(state, { id, order: data, country: null, methods: [], method: null });
+  Object.assign(state, { id, order: data, country: null, plan: null, methods: [], method: null });
   state.recorded.clear();
   renderSummary();
 
-  if (data.paid) renderDone('paid');
-  else renderCountryStep();
+  if (data.paid) return renderDone('paid');
+  if (/^cancelled$/i.test(data.stage)) return renderDone('cancelled');
+
+  if (data.depositPaid) {
+    const opened = await loadMethods(true).catch(() => false);
+    if (opened) return;
+  }
+
+  renderCountryStep();
 }
 
 function renderCountryStep(errorText = '') {
@@ -236,23 +259,49 @@ function renderCountryStep(errorText = '') {
   draw();
 }
 
-async function loadMethods() {
-  const query = `methods=1&order=${encodeURIComponent(state.id)}&country=${state.country.code}`;
-  const data = await getJson(query);
+async function loadMethods(auto = false) {
+  const code = state.country?.code || '';
+  const data = await getJson(`methods=1&order=${encodeURIComponent(state.id)}&country=${code}`);
 
   if (!data.found) throw new UserError('Order not found. Please start again.');
-  if (!Array.isArray(data.methods)) throw new UserError('Payment methods are temporarily unavailable. Please contact us.');
+  if (!Array.isArray(data.methods) || !data.plan) throw new UserError('Payment methods are temporarily unavailable. Please contact us.');
+  if (auto && !data.country) return false;
+
+  if (data.country) state.country = countries.find((item) => item.code === data.country) || { code: data.country, name: data.country };
+
+  state.plan = data.plan;
+  renderSummary();
+
+  if (data.plan.phase === 'paid') {
+    renderDone('paid');
+    return true;
+  }
+
+  if (!data.plan.total) throw new UserError('The price for this order is not set yet. Please contact us.');
+
+  if (data.plan.phase === 'wait') {
+    renderDone('wait');
+    return true;
+  }
+
   if (!data.methods.length) throw new UserError('No payment method is set up for this country yet. Please contact us.');
 
   state.methods = data.methods;
   state.method = data.methods[0];
   renderPaymentStep();
+  return true;
 }
 
 function fill(text) {
+  const plan = state.plan;
+  const money = (value) => formatMoney(value, plan.currency);
+
   return text
     .replace(/\{order\}/g, state.id)
-    .replace(/\{amount\}/g, state.order.amount)
+    .replace(/\{amount\}|\{due\}/g, money(plan.due))
+    .replace(/\{total\}/g, money(plan.total))
+    .replace(/\{deposit\}/g, money(plan.deposit))
+    .replace(/\{remaining\}/g, money(plan.remaining))
     .replace(/\{details\}/g, state.method.details);
 }
 
@@ -293,30 +342,65 @@ function recordMethod() {
 }
 
 function createCertForm() {
+  const plan = state.plan;
   const form = make('form', 'field');
-  const label = make('label', 'label', 'Certificate code');
-  const input = make('input', 'input');
+  const rows = make('div', 'certs');
+  const total = make('p', 'hint');
   const error = noticeNode('', 'notice--error');
-  const submit = make('button', 'btn', 'Send certificate');
+  const add = make('button', 'btn btn--ghost', 'Add another certificate');
+  const submit = make('button', 'btn', 'Send certificates');
 
-  input.id = 'cert-input';
-  label.htmlFor = input.id;
-  input.type = 'text';
-  input.maxLength = 200;
-  input.autocomplete = 'off';
+  add.type = 'button';
   submit.type = 'submit';
-  form.append(label, input, error, submit);
+
+  function entries() {
+    return [...rows.children].map((row) => ({
+      code: row.children[0].value.trim(),
+      amount: parseFloat(row.children[1].value.replace(',', '.')) || 0,
+    }));
+  }
+
+  function update() {
+    const items = entries();
+    const sum = Math.round(items.reduce((value, item) => value + item.amount, 0) * 100) / 100;
+
+    total.textContent = `Entered: ${formatMoney(sum, plan.currency)} of ${formatMoney(plan.due, plan.currency)}`;
+    submit.disabled = sum < plan.due || items.some((item) => !item.code || item.amount <= 0);
+  }
+
+  function addRow() {
+    const row = make('div', 'certs__row');
+    const code = make('input', 'input');
+    const amount = make('input', 'input certs__amount');
+    const remove = make('button', 'certs__remove', '×');
+
+    code.placeholder = 'Certificate code';
+    code.maxLength = 200;
+    code.autocomplete = 'off';
+    code.setAttribute('aria-label', 'Certificate code');
+    amount.placeholder = plan.currency === 'RUB' ? '₽' : '$';
+    amount.inputMode = 'decimal';
+    amount.setAttribute('aria-label', 'Certificate amount');
+    remove.type = 'button';
+    remove.setAttribute('aria-label', 'Remove certificate');
+
+    remove.addEventListener('click', () => {
+      if (rows.children.length > 1) row.remove();
+      update();
+    });
+
+    row.append(code, amount, remove);
+    row.addEventListener('input', update);
+    rows.append(row);
+    update();
+  }
+
+  add.addEventListener('click', addRow);
+  form.append(make('p', 'label', 'Certificates (code and amount)'), rows, total, add, error, submit);
+  addRow();
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-
-    const code = input.value.trim();
-
-    if (!code) {
-      error.textContent = 'Enter the certificate code.';
-      error.hidden = false;
-      return;
-    }
 
     error.hidden = true;
     submit.disabled = true;
@@ -324,13 +408,13 @@ function createCertForm() {
 
     try {
       await state.pending;
-      await postJson({ action: 'cert', order: state.id, code });
+      await postJson({ action: 'certs', order: state.id, phase: plan.phase, items: entries() });
       renderDone('cert');
     } catch {
-      error.textContent = 'Could not send the certificate. Please try again later.';
+      error.textContent = 'Could not send the certificates. Please try again later.';
       error.hidden = false;
-      submit.disabled = false;
-      submit.textContent = 'Send certificate';
+      submit.textContent = 'Send certificates';
+      update();
     }
   });
 
@@ -351,7 +435,7 @@ function createPaidButton() {
     button.textContent = 'Sending…';
 
     try {
-      await postJson({ action: 'paid', order: state.id });
+      await postJson({ action: 'paid', order: state.id, phase: state.plan.phase });
       renderDone('reported');
     } catch {
       error.textContent = 'Could not send. Please try again later.';
@@ -393,6 +477,7 @@ function renderSteps(text) {
 
 function renderPaymentStep() {
   const method = state.method;
+  const plan = state.plan;
   const body = make('div', 'panel__body');
   const url = safeUrl(method.details);
 
@@ -415,7 +500,10 @@ function renderPaymentStep() {
     body.append(tabs);
   }
 
-  body.append(detailBlock('Amount to pay', state.order.amount), detailBlock('Payment reference (order number)', state.id));
+  body.append(
+    detailBlock(plan.phase === 'deposit' ? `Deposit to pay (${plan.percent}%)` : 'Remaining balance to pay', formatMoney(plan.due, plan.currency)),
+    detailBlock('Payment reference (order number)', state.id)
+  );
 
   if (url) {
     const link = make('a', 'btn', method.method === 'cert' ? 'Open gift card shop' : 'Open payment page');
@@ -431,6 +519,8 @@ function renderPaymentStep() {
 
   if (method.note) body.append(noticeNode(fill(method.note)));
 
+  if (plan.phase === 'deposit') body.append(noticeNode('The deposit is non-refundable. Work starts after we confirm it.'));
+
   body.append(method.method === 'cert' ? createCertForm() : createPaidButton());
 
   const back = make('button', 'btn btn--ghost', 'Change country');
@@ -438,15 +528,28 @@ function renderPaymentStep() {
   back.addEventListener('click', () => renderCountryStep());
   body.append(back);
 
-  showPanel(3, 'Step 3 of 4', method.title || 'Payment', body);
+  showPanel(3, `Step 3 of 4 · ${plan.phase === 'deposit' ? 'Deposit' : 'Final payment'}`, method.title || 'Payment', body);
   recordMethod();
 }
 
 function renderDone(kind) {
+  const final = state.plan?.phase === 'final';
   const texts = {
     paid: ['This order is already paid', 'Thank you! Nothing else is needed for this order.'],
-    reported: ['Payment reported', 'Thank you! We will check the payment and update the status of your order. This can take some time.'],
-    cert: ['Certificate received', 'Thank you! We will check your certificate and update the status of your order. This can take some time.'],
+    wait: ['Deposit received', 'Thank you! Your project is in progress. The remaining payment opens here when your order is marked Done.'],
+    cancelled: ['Order cancelled', 'This order was cancelled because the deposit was not received in time. Please contact us if you want to restore it.'],
+    reported: [
+      'Payment reported',
+      final
+        ? 'Thank you! We will check the payment. After it is confirmed you will be able to download your website.'
+        : 'Thank you! We will check the deposit. Work starts after it is confirmed.',
+    ],
+    cert: [
+      'Certificates received',
+      final
+        ? 'Thank you! We will check your certificates. After they are confirmed you will be able to download your website.'
+        : 'Thank you! We will check your certificates. Work starts after the deposit is confirmed.',
+    ],
   };
   const [title, text] = texts[kind];
   const body = make('div', 'panel__body');
@@ -457,7 +560,7 @@ function renderDone(kind) {
   track.href = `/?order=${encodeURIComponent(state.id)}`;
   home.href = '/';
   actions.append(track, home);
-  body.append(noticeNode(text, 'notice--ok'), actions);
+  body.append(noticeNode(text, kind === 'cancelled' ? 'notice--error' : 'notice--ok'), actions);
   showPanel(4, 'Step 4 of 4', title, body);
 }
 

@@ -476,6 +476,33 @@ button {
   font-size: 12px;
 }
 
+.certs {
+  display: grid;
+  gap: 10px;
+}
+
+.certs__row {
+  display: grid;
+  grid-template-columns: 1fr 96px 44px;
+  gap: 8px;
+}
+
+.certs__amount {
+  text-align: right;
+}
+
+.certs__remove {
+  border: 1px solid var(--line-strong);
+  background: none;
+  font-size: 20px;
+  transition: background 0.2s, color 0.2s;
+}
+
+.certs__remove:hover {
+  background: var(--text);
+  color: #000;
+}
+
 .notice {
   padding: 13px 14px;
   border-left: 3px solid var(--text);
