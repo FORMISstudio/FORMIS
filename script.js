@@ -310,11 +310,18 @@ function createField(label, control) {
 
 function createSuccess(messenger, code) {
   const success = createElement('div', 'success');
+  const pay = createElement('a', 'form__submit', 'Pay deposit');
+
+  pay.href = `/pay/?order=${encodeURIComponent(code)}`;
+
   success.append(
     createElement('h3', 'card__title', 'Request sent'),
     createElement('p', 'card__price', `Order number: ${code}`),
+    createElement('p', 'card__text', 'Work starts after a deposit of 40% of the total (50% for Russia). The deposit is non-refundable. Orders without a deposit are cancelled after 5 days.'),
+    pay,
     createElement('p', 'card__text', `Save this number, you will need it to pay and check your order. We will contact you in ${messenger} once we review your request. It may take a little time, but we always reply.`)
   );
+
   return success;
 }
 
@@ -355,7 +362,7 @@ function createConsent() {
   const node = createElement('label', 'consent');
   const box = createElement('input');
   const text = createElement('span');
-  const [start, termsText, middle, privacyText, end] = 'I agree with the [terms of work] and [privacy policy]'.split(/[\[\]]/);
+  const [start, termsText, middle, privacyText, end] = 'I agree with the [terms of work] and [privacy policy]. I understand that the deposit is non-refundable.'.split(/[\[\]]/);
   const terms = createElement('a', '', termsText);
   const privacy = createElement('a', '', privacyText);
 
@@ -395,7 +402,7 @@ function renderOrder() {
   const trap = createElement('input', 'form__trap');
   const error = createElement('p', 'form__error');
   const submit = createElement('button', 'form__submit', 'Send request');
-  const hint = createElement('p', 'form__hint', 'After you send the form, we will contact you in the messenger you chose. It will not be instant, but we always reply.');
+  const hint = createElement('p', 'form__hint', 'After you send the form, we will contact you in the messenger you chose. Work starts after a deposit of 40% (50% for Russia). The deposit is non-refundable.');
 
   trap.type = 'text';
   trap.tabIndex = -1;
@@ -480,8 +487,9 @@ function isPaymentLink(payment) {
   return /^https?:\/\//i.test(payment);
 }
 
-function createStatus(paid) {
-  return createElement('span', `status ${paid ? 'status--paid' : 'status--unpaid'}`, paid ? 'Paid' : 'Not paid');
+function createStatus(paid, depositPaid) {
+  const label = paid ? 'Paid' : depositPaid ? 'Deposit paid' : 'Awaiting deposit';
+  return createElement('span', `status ${paid || depositPaid ? 'status--paid' : 'status--unpaid'}`, label);
 }
 
 function createReceiptRow(label, value) {
@@ -649,7 +657,7 @@ function createOrderView(order, id) {
   list.append(
     createReceiptRow('Client', order.username),
     createReceiptRow('Amount to pay', order.amount),
-    createReceiptRow('Status', createStatus(order.paid))
+    createReceiptRow('Status', createStatus(order.paid, order.depositPaid)
   );
 
   if (order.stage) list.append(createReceiptRow('Stage', order.stage));
