@@ -657,7 +657,7 @@ function createOrderView(order, id) {
   list.append(
     createReceiptRow('Client', order.username),
     createReceiptRow('Amount to pay', order.amount),
-    createReceiptRow('Status', createStatus(order.paid, order.depositPaid),
+    createReceiptRow('Status', createStatus(order.paid, order.depositPaid))
   );
 
   if (order.stage) list.append(createReceiptRow('Stage', order.stage));
