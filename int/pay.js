@@ -586,11 +586,11 @@
     if (by) by.textContent = t('Powered by');
     const loading = panel.querySelector('.label');
     if (loading) loading.textContent = t('Loading');
-    const badge = document.querySelector('.top .badge');
-    if (badge) {
+    const top = document.querySelector('.top');
+    if (top) {
       const right = make('div', 'top__right');
-      badge.replaceWith(right);
-      right.append(langSwitch(), badge);
+      right.append(langSwitch());
+      top.append(right);
     }
     document.body.append(window.FPI.formisBadge('fbadge--float'));
   }
