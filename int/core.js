@@ -70,6 +70,23 @@
 
   const locale = lang === 'ru' ? 'ru-RU' : 'en-GB';
 
+  // "Created by formis.space" — the same badge as /badge.js, built without inline styles (CSP).
+  function formisBadge(className = '') {
+    const node = document.createElement('a');
+    node.className = `fbadge ${className}`.trim();
+    node.href = 'https://formis.space/?utm_source=formis-pay-int&utm_medium=badge';
+    node.target = '_blank';
+    node.rel = 'noopener';
+    node.setAttribute('aria-label', 'Created by FORMIS, formis.space');
+    const by = document.createElement('span');
+    by.className = 'fbadge__by';
+    by.textContent = t('Created by');
+    const name = document.createElement('span');
+    name.textContent = 'formis.space';
+    node.append(by, name);
+    return node;
+  }
+
   function configProblem() {
     if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)) {
       return t('Supabase URL is not set in /int/config.js.');
@@ -406,6 +423,7 @@
     locale,
     t,
     langSwitch,
+    formisBadge,
     configProblem,
     make,
     button,

@@ -592,6 +592,7 @@
       badge.replaceWith(right);
       right.append(langSwitch(), badge);
     }
+    document.body.append(window.FPI.formisBadge('fbadge--float'));
   }
 
   async function start() {

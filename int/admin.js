@@ -318,7 +318,7 @@
     head.append(make('p', 'label', label), make('h1', 'panel__title', title));
     panel.append(head, body);
     card.append(panel);
-    stage.append(card);
+    stage.append(card, F.formisBadge('fbadge--float'));
     appRoot.replaceChildren(stage);
   }
 
@@ -555,6 +555,7 @@
       side.append(admin);
     }
 
+    side.append(F.formisBadge('fbadge--side'));
     return side;
   }
 
@@ -1798,12 +1799,15 @@
     else logo.addEventListener('error', useBrandText, { once: true });
   }
 
-  const topRight = document.getElementById('top-right');
-  if (topRight) {
-    who.after(F.langSwitch());
-    const by = topRight.querySelector('.badge__by');
-    if (by) by.textContent = t('Created by');
+  // Header: account + language switch, always on the right.
+  let topRight = document.getElementById('top-right');
+  if (!topRight) {
+    topRight = make('div', 'top__right');
+    topRight.id = 'top-right';
+    who.replaceWith(topRight);
+    topRight.append(who);
   }
+  topRight.append(F.langSwitch());
 
   async function boot() {
     const problem = F.configProblem();
