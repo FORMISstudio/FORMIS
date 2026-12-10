@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#080808">
+  <title>Payment — FORMIS Pay</title>
+  <link rel="icon" href="/favicon.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cal+Sans&family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/pay/pay.css">
+  <link rel="stylesheet" href="/int/int.css">
+</head>
+<body>
+  <header class="top">
+    <span class="brand"><span class="brand__text" id="brand">Payment</span></span>
+    <a class="badge" href="/" aria-label="Powered by FORMIS Pay, formis.space">
+      <span class="badge__by">Powered by</span>
+      <span>FORMIS Pay</span>
+    </a>
+  </header>
+
+  <main class="stage">
+    <article class="card">
+      <ol class="steps" id="steps" aria-label="Progress">
+        <li><span>01</span><b>Order</b></li>
+        <li><span>02</span><b>Country</b></li>
+        <li><span>03</span><b>Payment</b></li>
+        <li><span>04</span><b>Done</b></li>
+      </ol>
+      <div class="summary" id="summary" aria-label="Order summary"></div>
+      <section class="panel" id="panel" aria-live="polite">
+        <div class="panel__head"><p class="label">Loading</p></div>
+      </section>
+    </article>
+  </main>
+
+  <footer class="foot" id="foot"></footer>
+
+  <script src="/int/config.js"></script>
+  <script src="/int/core.js"></script>
+  <script src="/int/pay.js"></script>
+</body>
+</html>
