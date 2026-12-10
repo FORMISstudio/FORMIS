@@ -7,21 +7,84 @@
   const base = String(cfg.supabaseUrl || '').replace(/\/+$/, '');
   const key = String(cfg.supabaseKey || '');
 
+  // ---------- Language ----------
+
+  const LANGS = ['en', 'ru'];
+  const LANG_KEY = 'fpi.lang';
+
+  function detectLang() {
+    const fromUrl = new URLSearchParams(window.location.search).get('lang');
+    if (LANGS.includes(fromUrl)) {
+      try {
+        localStorage.setItem(LANG_KEY, fromUrl);
+      } catch {
+        // ignore
+      }
+      return fromUrl;
+    }
+    try {
+      const saved = localStorage.getItem(LANG_KEY);
+      if (LANGS.includes(saved)) return saved;
+    } catch {
+      // ignore
+    }
+    return /^(ru|uk|be|kk|ky|uz|hy|az|ka|tg)\b/i.test(navigator.language || '') ? 'ru' : 'en';
+  }
+
+  const lang = detectLang();
+  const dictionary = (window.FPI_I18N && window.FPI_I18N[lang]) || {};
+  document.documentElement.lang = lang;
+
+  // t('Hello, {name}', { name }) — English text is the key; missing keys fall back to English.
+  function t(text, vars) {
+    const template = Object.prototype.hasOwnProperty.call(dictionary, text) ? dictionary[text] : text;
+    if (!vars) return template;
+    return template.replace(/\{(\w+)\}/g, (match, name) => (Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match));
+  }
+
+  function setLang(next) {
+    if (!LANGS.includes(next)) return;
+    try {
+      localStorage.setItem(LANG_KEY, next);
+    } catch {
+      // ignore
+    }
+    // Drop ?lang= and reload: a hash-only change would not reload the admin panel.
+    const url = new URL(window.location.href);
+    url.searchParams.delete('lang');
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+    window.location.reload();
+  }
+
+  function langSwitch() {
+    const next = lang === 'ru' ? 'en' : 'ru';
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.className = 'lang-btn';
+    node.textContent = next.toUpperCase();
+    node.setAttribute('aria-label', next === 'ru' ? 'Русский' : 'English');
+    node.title = next === 'ru' ? 'Русский' : 'English';
+    node.addEventListener('click', () => setLang(next));
+    return node;
+  }
+
+  const locale = lang === 'ru' ? 'ru-RU' : 'en-GB';
+
   function configProblem() {
     if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)) {
-      return 'Supabase URL is not set in /int/config.js.';
+      return t('Supabase URL is not set in /int/config.js.');
     }
-    if (!key || key.startsWith('YOUR-')) return 'Supabase key is not set in /int/config.js.';
-    if (key.startsWith('sb_secret_')) return 'A SECRET key is in /int/config.js. Replace it with the publishable key and rotate the secret now.';
+    if (!key || key.startsWith('YOUR-')) return t('Supabase key is not set in /int/config.js.');
+    if (key.startsWith('sb_secret_')) return t('A SECRET key is in /int/config.js. Replace it with the publishable key and rotate the secret now.');
     const parts = key.split('.');
     if (parts.length === 3) {
       try {
         const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
         if (payload.role && payload.role !== 'anon') {
-          return 'The service_role key is in /int/config.js. Replace it with the anon key and rotate the service key now.';
+          return t('The service_role key is in /int/config.js. Replace it with the anon key and rotate the service key now.');
         }
       } catch {
-        return 'The Supabase key in /int/config.js looks broken.';
+        return t('The Supabase key in /int/config.js looks broken.');
       }
     }
     return '';
@@ -62,11 +125,11 @@
     }
   }
 
-  function copyButton(getText, label = 'Copy', className = 'detail__copy') {
+  function copyButton(getText, label = t('Copy'), className = 'detail__copy') {
     const node = button(label, className);
     node.addEventListener('click', async () => {
       const ok = await copyText(typeof getText === 'function' ? getText() : getText);
-      node.textContent = ok ? 'Copied' : 'Select and copy';
+      node.textContent = ok ? t('Copied') : t('Select and copy');
       setTimeout(() => {
         node.textContent = label;
       }, 1600);
@@ -80,7 +143,7 @@
 
   let regionNames = null;
   try {
-    regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+    regionNames = new Intl.DisplayNames([lang], { type: 'region' });
   } catch {
     regionNames = null;
   }
@@ -95,7 +158,7 @@
 
   const countries = countryCodes
     .map((code) => ({ code, name: countryName(code) }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => a.name.localeCompare(b.name, lang));
 
   // ---------- Money ----------
 
@@ -103,7 +166,7 @@
     const number = Number(value);
     if (!Number.isFinite(number)) return '—';
     try {
-      return new Intl.NumberFormat('en', {
+      return new Intl.NumberFormat(locale, {
         style: 'currency',
         currency,
         minimumFractionDigits: Number.isInteger(number) ? 0 : 2,
@@ -146,7 +209,7 @@
     try {
       response = await fetch(`${base}${path}`, init);
     } catch {
-      throw new ApiError('Network error. Check your connection and try again.', 0, 'network');
+      throw new ApiError(t('Network error. Check your connection and try again.'), 0, 'network');
     }
 
     const text = await response.text();
@@ -160,7 +223,7 @@
     }
 
     if (!response.ok) {
-      const message = (data && (data.msg || data.message || data.error_description || data.error)) || `Request failed (${response.status})`;
+      const message = (data && (data.msg || data.message || data.error_description || data.error)) || t('Request failed ({status})', { status: response.status });
       const code = (data && (data.code || data.error_code || data.error)) || '';
       throw new ApiError(String(message), response.status, String(code));
     }
@@ -303,7 +366,7 @@
     } catch (err) {
       if (err.status === 401 && session && !options.anon && !options.retried) {
         await refreshSession().catch(() => null);
-        if (!session) throw new ApiError('Your session has ended. Please sign in again.', 401, 'session');
+        if (!session) throw new ApiError(t('Your session has ended. Please sign in again.'), 401, 'session');
         token = session.access_token;
         return http(`/rest/v1/${path}`, { ...options, token });
       }
@@ -328,7 +391,7 @@
         body: patch,
         headers: { Prefer: 'return=representation' },
       }).then((rows) => {
-        if (!rows || !rows.length) throw new ApiError('Not found or no access.', 404, 'not_found');
+        if (!rows || !rows.length) throw new ApiError(t('Not found or no access.'), 404, 'not_found');
         return rows[0];
       });
     },
@@ -339,6 +402,10 @@
 
   window.FPI = Object.freeze({
     config: cfg,
+    lang,
+    locale,
+    t,
+    langSwitch,
     configProblem,
     make,
     button,

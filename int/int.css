@@ -715,6 +715,83 @@ textarea {
   white-space: nowrap;
 }
 
+/* ---------- Header: language switch & badge ---------- */
+
+.top__right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  min-width: 0;
+}
+
+.lang-btn {
+  flex: none;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #050505;
+  color: var(--muted);
+  font: 500 12px/1 var(--mono);
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: color 0.2s, border-color 0.2s;
+}
+
+.lang-btn:hover,
+.lang-btn:focus-visible {
+  color: var(--text);
+  border-color: #5a5a5a;
+}
+
+.badge__logo {
+  display: block;
+  height: 18px;
+  width: auto;
+}
+
+@media (max-width: 1000px) {
+  .badge--admin {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .top__right {
+    gap: 10px;
+  }
+
+  .badge--logo {
+    padding: 10px 16px;
+  }
+
+  .badge__logo {
+    height: 15px;
+  }
+
+  .app-top .brand img {
+    height: 24px;
+  }
+
+  .who .brand__tag {
+    display: none;
+  }
+
+  /* Public page: the active step spans 2 of 5 columns so all 4 steps fit in one row. */
+  .steps {
+    grid-template-columns: repeat(5, 1fr);
+  }
+
+  .steps li {
+    grid-template-columns: auto 1fr;
+    column-gap: 0;
+  }
+
+  .steps li::before {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 520px) {
   .who__email {
     display: none;

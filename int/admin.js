@@ -3,22 +3,22 @@
   'use strict';
 
   const F = window.FPI;
-  const { make, button, copyButton, countries, countryName, formatMoney, auth, rpc, db } = F;
+  const { make, button, copyButton, countries, countryName, formatMoney, auth, rpc, db, t } = F;
 
   const appRoot = document.getElementById('app');
   const who = document.getElementById('who');
 
   const CURRENCIES = ['USD', 'EUR', 'GBP', 'RUB', 'UAH', 'KZT', 'BYN', 'UZS', 'KGS', 'AMD', 'GEL', 'AZN', 'TRY', 'PLN', 'CZK', 'CHF', 'SEK', 'NOK', 'DKK', 'CAD', 'AUD', 'NZD', 'AED', 'SAR', 'ILS', 'INR', 'CNY', 'JPY', 'KRW', 'SGD', 'HKD', 'THB', 'IDR', 'MYR', 'VND', 'PHP', 'BRL', 'MXN', 'ARS', 'CLP', 'COP', 'ZAR', 'NGN', 'EGP'];
-  const KINDS = { card: 'Card / bank details', link: 'Payment link', cert: 'Gift card certificates', other: 'Other' };
-  const STAGES = { new: 'New', in_progress: 'In progress', done: 'Done', cancelled: 'Cancelled' };
+  const KINDS = { card: t('Card / bank details'), link: t('Payment link'), cert: t('Gift card certificates'), other: t('Other') };
+  const STAGES = { new: t('New'), in_progress: t('In progress'), done: t('Done'), cancelled: t('Cancelled') };
   const PHASES = {
-    paid: ['Paid', 'paid'],
-    wait: ['In progress', 'paid'],
-    deposit: ['Awaiting deposit', 'unpaid'],
-    final: ['Awaiting final payment', 'unpaid'],
-    full: ['Awaiting payment', 'unpaid'],
-    unpriced: ['No price', 'muted'],
-    cancelled: ['Cancelled', 'error'],
+    paid: [t('Paid'), 'paid'],
+    wait: [t('In progress'), 'paid'],
+    deposit: [t('Awaiting deposit'), 'unpaid'],
+    final: [t('Awaiting final payment'), 'unpaid'],
+    full: [t('Awaiting payment'), 'unpaid'],
+    unpriced: [t('No price'), 'muted'],
+    cancelled: [t('Cancelled'), 'error'],
   };
   const ORDER_RE = /^[A-Z0-9][A-Z0-9-]{2,23}$/;
   const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/;
@@ -117,7 +117,7 @@
   function fmtDate(value) {
     if (!value) return '—';
     try {
-      return new Date(value).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      return new Date(value).toLocaleString(F.locale, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     } catch {
       return String(value);
     }
@@ -155,7 +155,7 @@
   function busy(btn, on, text) {
     if (on) {
       btn.dataset.label = btn.textContent;
-      btn.textContent = text || 'Saving…';
+      btn.textContent = text || t('Saving…');
       btn.disabled = true;
     } else {
       btn.textContent = btn.dataset.label || btn.textContent;
@@ -186,22 +186,22 @@
     }, 3200);
   }
 
-  function confirmDialog({ title, text = '', confirm = 'Confirm', danger = false, typed = '' }) {
+  function confirmDialog({ title, text = '', confirm = t('Confirm'), danger = false, typed = '' }) {
     return new Promise((resolve) => {
       const dialog = make('dialog', 'dialog');
       const head = make('div', 'panel__head');
       const body = make('div', 'panel__body');
       const actions = make('div', 'actions');
       const ok = button(confirm, danger ? 'btn btn--danger' : 'btn');
-      const cancel = button('Cancel', 'btn btn--ghost');
+      const cancel = button(t('Cancel'), 'btn btn--ghost');
       let typedInput = null;
 
-      head.append(make('p', 'label', 'Please confirm'), make('h2', 'panel__title', title));
+      head.append(make('p', 'label', t('Please confirm')), make('h2', 'panel__title', title));
       if (text) body.append(make('p', 'hint', text));
 
       if (typed) {
         typedInput = input('', { placeholder: typed, autocomplete: 'off' });
-        body.append(field(`Type “${typed}” to confirm`, typedInput));
+        body.append(field(t('Type “{text}” to confirm', { text: typed }), typedInput));
         ok.disabled = true;
         typedInput.addEventListener('input', () => {
           ok.disabled = typedInput.value.trim() !== typed;
@@ -241,36 +241,36 @@
     if (['network', 'config', 'session', 'not_found'].includes(code)) return message;
 
     if (code === '23505') {
-      if (/slug/.test(message)) return 'This address is already taken. Choose another one.';
-      if (/number/.test(message)) return 'An order with this number already exists.';
-      return 'This already exists.';
+      if (/slug/.test(message)) return t('This address is already taken. Choose another one.');
+      if (/number/.test(message)) return t('An order with this number already exists.');
+      return t('This already exists.');
     }
 
     if (code === '23514' || code === '22023') {
       const known = [
-        [/projects_slug/, 'Address: 3–32 characters, lowercase latin letters, digits and single dashes.'],
-        [/contact_email/, 'Contact email is not valid.'],
-        [/orders_number/, 'Order number: 3–24 characters, latin letters, digits and dashes.'],
-        [/methods_check|details/, 'A payment link must start with https:// and contain no spaces.'],
-        [/total/, 'Total must be a number from 0 to 9 999 999 999.'],
-        [/title|name_check/, 'Name is required (up to 60 characters).'],
+        [/projects_slug/, t('Address: 3–32 characters, lowercase latin letters, digits and single dashes.')],
+        [/contact_email/, t('Contact email is not valid.')],
+        [/orders_number/, t('Order number: 3–24 characters, latin letters, digits and dashes.')],
+        [/methods_check|details/, t('A payment link must start with https:// and contain no spaces.')],
+        [/total/, t('Total must be a number from 0 to 9 999 999 999.')],
+        [/title|name_check/, t('Name is required (up to 60 characters).')],
       ];
       for (const [pattern, text] of known) if (pattern.test(message)) return text;
-      return /^new row|violates/.test(message) ? 'Some values are not valid. Check the form.' : message;
+      return /^new row|violates/.test(message) ? t('Some values are not valid. Check the form.') : t(message);
     }
 
-    if (code === '42501') return message && !/permission denied/i.test(message) ? message : 'You do not have access to this.';
-    if (code === 'P0002') return message;
+    if (code === '42501') return message && !/permission denied/i.test(message) ? t(message) : t('You do not have access to this.');
+    if (code === 'P0002') return t(message);
 
-    if (code === 'invalid_credentials' || /invalid login/i.test(message)) return 'Wrong email or password.';
-    if (code === 'email_not_confirmed' || /not confirmed/i.test(message)) return 'Confirm your email first: open the link we sent you.';
-    if (code === 'user_already_exists' || /already (been )?registered/i.test(message)) return 'This email is already registered. Sign in instead.';
-    if (code === 'weak_password' || /password/i.test(message)) return 'This password is too weak. Use at least 10 characters with letters and digits.';
-    if (code === 'same_password') return 'The new password must be different from the old one.';
-    if ((err && err.status === 429) || /rate limit|too many/i.test(message)) return 'Too many attempts. Please wait a few minutes.';
-    if (/database error saving new user/i.test(message) || code === 'unexpected_failure') return 'This invite is not valid, already used, or made for another email.';
+    if (code === 'invalid_credentials' || /invalid login/i.test(message)) return t('Wrong email or password.');
+    if (code === 'email_not_confirmed' || /not confirmed/i.test(message)) return t('Confirm your email first: open the link we sent you.');
+    if (code === 'user_already_exists' || /already (been )?registered/i.test(message)) return t('This email is already registered. Sign in instead.');
+    if (code === 'weak_password' || /password/i.test(message)) return t('This password is too weak. Use at least 10 characters with letters and digits.');
+    if (code === 'same_password') return t('The new password must be different from the old one.');
+    if ((err && err.status === 429) || /rate limit|too many/i.test(message)) return t('Too many attempts. Please wait a few minutes.');
+    if (/database error saving new user/i.test(message) || code === 'unexpected_failure') return t('This invite is not valid, already used, or made for another email.');
 
-    return 'Something went wrong. Please try again.';
+    return t('Something went wrong. Please try again.');
   }
 
   function isSessionError(err) {
@@ -282,7 +282,7 @@
       app.profile = null;
       auth.clear();
       who.hidden = true;
-      renderAuth('login', { error: 'Your session has ended. Please sign in again.' });
+      renderAuth('login', { error: t('Your session has ended. Please sign in again.') });
       return true;
     }
     return false;
@@ -325,7 +325,7 @@
   function renderFatal(text) {
     const body = make('div', 'panel__body');
     body.append(notice(text, 'notice--error'));
-    authCard('FORMIS Pay Int.', 'Not configured', body);
+    authCard('FORMIS Pay Int.', t('Not configured'), body);
   }
 
   function renderAuth(mode = 'login', options = {}) {
@@ -349,91 +349,91 @@
     let handler;
 
     if (mode === 'login') {
-      submit.textContent = 'Sign in';
-      form.append(make('p', 'hint', 'FORMIS Pay Int. lets you run your own payment page: your orders, countries, instructions and payment details. Access is by invite only.'));
-      form.append(field('Email', email), field('Password', password), info, error, submit, switches);
-      switchLink('I have an invite', 'signup');
-      switchLink('Forgot password?', 'forgot');
+      submit.textContent = t('Sign in');
+      form.append(make('p', 'hint', t('FORMIS Pay Int. lets you run your own payment page: your orders, countries, instructions and payment details. Access is by invite only.')));
+      form.append(field(t('Email'), email), field(t('Password'), password), info, error, submit, switches);
+      switchLink(t('I have an invite'), 'signup');
+      switchLink(t('Forgot password?'), 'forgot');
 
       handler = async () => {
-        if (!EMAIL_RE.test(email.value.trim()) || !password.value) throw new Error('Enter your email and password.');
+        if (!EMAIL_RE.test(email.value.trim()) || !password.value) throw new Error(t('Enter your email and password.'));
         await auth.signIn(email.value.trim(), password.value);
         await enterApp();
       };
-      authCard('FORMIS Pay Int.', 'Sign in', form);
+      authCard('FORMIS Pay Int.', t('Sign in'), form);
     } else if (mode === 'signup') {
       const inviteFromUrl = new URLSearchParams(window.location.search).get('invite') || '';
       const invite = input(options.invite || inviteFromUrl, { maxLength: 40, placeholder: 'FPI-XXXX-XXXX-XXXX-XXXX', autocomplete: 'off' });
       invite.classList.add('mono');
-      submit.textContent = 'Create account';
+      submit.textContent = t('Create account');
       form.append(
-        field('Invite code', invite),
-        field('Email', email, 'If the invite was made for a specific email, use that one.'),
-        field('Password', password, 'At least 10 characters.'),
-        field('Repeat password', repeat),
+        field(t('Invite code'), invite),
+        field(t('Email'), email, t('If the invite was made for a specific email, use that one.')),
+        field(t('Password'), password, t('At least 10 characters.')),
+        field(t('Repeat password'), repeat),
         info,
         error,
         submit,
         switches
       );
-      switchLink('I already have an account', 'login');
+      switchLink(t('I already have an account'), 'login');
 
       handler = async () => {
         const code = invite.value.trim().toUpperCase();
         const mail = email.value.trim().toLowerCase();
-        if (!/^FPI-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) throw new Error('Enter the invite code exactly as you received it.');
-        if (!EMAIL_RE.test(mail)) throw new Error('Enter a valid email.');
-        if (password.value.length < 10) throw new Error('Password must be at least 10 characters.');
-        if (password.value !== repeat.value) throw new Error('Passwords do not match.');
+        if (!/^FPI-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) throw new Error(t('Enter the invite code exactly as you received it.'));
+        if (!EMAIL_RE.test(mail)) throw new Error(t('Enter a valid email.'));
+        if (password.value.length < 10) throw new Error(t('Password must be at least 10 characters.'));
+        if (password.value !== repeat.value) throw new Error(t('Passwords do not match.'));
 
         const check = await rpc('check_invite', { p_code: code, p_email: mail }, { anon: true });
         if (!check || !check.ok) {
           const texts = {
-            rate_limited: 'Too many attempts. Please wait 15 minutes.',
-            email: 'This invite was made for another email.',
+            rate_limited: t('Too many attempts. Please wait 15 minutes.'),
+            email: t('This invite was made for another email.'),
           };
-          throw new Error(texts[check && check.error] || 'This invite is not valid, already used, or expired.');
+          throw new Error(texts[check && check.error] || t('This invite is not valid, already used, or expired.'));
         }
 
         const result = await auth.signUp(mail, password.value, code);
         if (result && result.access_token) {
           history.replaceState(null, '', '/int/');
-          await enterApp('Welcome to FORMIS Pay Int.!');
+          await enterApp(t('Welcome to FORMIS Pay Int.!'));
           return;
         }
         history.replaceState(null, '', '/int/');
-        renderAuth('login', { email: mail, message: 'Almost done! We sent you an email. Open the link in it to confirm your account, then sign in.' });
+        renderAuth('login', { email: mail, message: t('Almost done! We sent you an email. Open the link in it to confirm your account, then sign in.') });
       };
-      authCard('FORMIS Pay Int.', 'Create account', form);
+      authCard('FORMIS Pay Int.', t('Create account'), form);
     } else if (mode === 'forgot') {
-      submit.textContent = 'Send reset link';
-      form.append(make('p', 'hint', 'We will send a link to set a new password.'), field('Email', email), info, error, submit, switches);
-      switchLink('Back to sign in', 'login');
+      submit.textContent = t('Send reset link');
+      form.append(make('p', 'hint', t('We will send a link to set a new password.')), field(t('Email'), email), info, error, submit, switches);
+      switchLink(t('Back to sign in'), 'login');
 
       handler = async () => {
-        if (!EMAIL_RE.test(email.value.trim())) throw new Error('Enter a valid email.');
+        if (!EMAIL_RE.test(email.value.trim())) throw new Error(t('Enter a valid email.'));
         await auth.recover(email.value.trim());
-        renderAuth('login', { email: email.value.trim(), message: 'If this email has an account, we sent a link to reset the password.' });
+        renderAuth('login', { email: email.value.trim(), message: t('If this email has an account, we sent a link to reset the password.') });
       };
-      authCard('FORMIS Pay Int.', 'Reset password', form);
+      authCard('FORMIS Pay Int.', t('Reset password'), form);
     } else if (mode === 'reset') {
-      submit.textContent = 'Save new password';
-      form.append(field('New password', password, 'At least 10 characters.'), field('Repeat password', repeat), info, error, submit);
+      submit.textContent = t('Save new password');
+      form.append(field(t('New password'), password, t('At least 10 characters.')), field(t('Repeat password'), repeat), info, error, submit);
 
       handler = async () => {
-        if (password.value.length < 10) throw new Error('Password must be at least 10 characters.');
-        if (password.value !== repeat.value) throw new Error('Passwords do not match.');
+        if (password.value.length < 10) throw new Error(t('Password must be at least 10 characters.'));
+        if (password.value !== repeat.value) throw new Error(t('Passwords do not match.'));
         await auth.setPassword(password.value);
-        await enterApp('Password updated.');
+        await enterApp(t('Password updated.'));
       };
-      authCard('FORMIS Pay Int.', 'Set a new password', form);
+      authCard('FORMIS Pay Int.', t('Set a new password'), form);
     }
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       error.hidden = true;
       info.hidden = true;
-      busy(submit, true, 'Please wait…');
+      busy(submit, true, t('Please wait…'));
       try {
         await handler();
       } catch (err) {
@@ -469,14 +469,14 @@
 
   function renderWho() {
     const email = make('span', 'who__email', app.profile.email);
-    const out = button('Sign out', 'link-btn', async () => {
+    const out = button(t('Sign out'), 'link-btn', async () => {
       app.profile = null;
       await auth.signOut();
       window.location.hash = '';
-      renderAuth('login', { message: 'You are signed out.' });
+      renderAuth('login', { message: t('You are signed out.') });
     });
     who.replaceChildren(email);
-    if (app.profile.role === 'admin') who.append(make('span', 'brand__tag', 'Admin'));
+    if (app.profile.role === 'admin') who.append(make('span', 'brand__tag', t('Admin')));
     who.append(out);
     who.hidden = false;
   }
@@ -485,12 +485,12 @@
     const profile = await rpc('my_profile');
     if (!profile || !profile.id) {
       await auth.signOut();
-      renderAuth('login', { error: 'This account has no access to FORMIS Pay Int.' });
+      renderAuth('login', { error: t('This account has no access to FORMIS Pay Int.') });
       return;
     }
     if (profile.blocked) {
       await auth.signOut();
-      renderAuth('login', { error: 'This account is blocked. Contact FORMIS if you think this is a mistake.' });
+      renderAuth('login', { error: t('This account is blocked. Contact FORMIS if you think this is a mistake.') });
       return;
     }
     app.profile = profile;
@@ -529,28 +529,28 @@
   function sidebar(ctx) {
     const side = make('aside', 'side');
     const pages = make('div', 'side__group');
-    pages.append(make('p', 'label', 'Payment pages'));
+    pages.append(make('p', 'label', t('Payment pages')));
 
     app.projects.forEach((project) => {
       const count = app.newReports.get(project.id) || 0;
-      const extra = count ? make('span', 'count', String(count)) : project.status !== 'active' ? make('code', '', project.status) : null;
+      const extra = count ? make('span', 'count', String(count)) : project.status !== 'active' ? make('code', '', t(project.status)) : null;
       pages.append(sideItem(project.name, `#/p/${project.id}/orders`, ctx.project && ctx.project.id === project.id, extra));
     });
 
-    pages.append(sideItem('+ New payment page', '#/new', ctx.page === 'new'));
+    pages.append(sideItem(t('+ New payment page'), '#/new', ctx.page === 'new'));
     side.append(pages);
 
     const account = make('div', 'side__group');
-    account.append(make('p', 'label', 'Account'), sideItem('Password', '#/account', ctx.page === 'account'));
+    account.append(make('p', 'label', t('Account')), sideItem(t('Password'), '#/account', ctx.page === 'account'));
     side.append(account);
 
     if (app.profile.role === 'admin') {
       const admin = make('div', 'side__group');
       admin.append(
-        make('p', 'label', 'FORMIS admin'),
-        sideItem('Invites', '#/admin/invites', ctx.admin === 'invites'),
-        sideItem('Users', '#/admin/users', ctx.admin === 'users'),
-        sideItem('All payment pages', '#/admin/pages', ctx.admin === 'pages')
+        make('p', 'label', t('FORMIS admin')),
+        sideItem(t('Invites'), '#/admin/invites', ctx.admin === 'invites'),
+        sideItem(t('Users'), '#/admin/users', ctx.admin === 'users'),
+        sideItem(t('All payment pages'), '#/admin/pages', ctx.admin === 'pages')
       );
       side.append(admin);
     }
@@ -562,7 +562,7 @@
     const id = ++app.renderId;
     const shell = make('div', 'shell');
     const board = make('section', 'board');
-    board.append(make('p', 'loading', 'Loading'));
+    board.append(make('p', 'loading', t('Loading')));
     shell.append(sidebar(ctx), board);
     appRoot.replaceChildren(shell);
 
@@ -571,7 +571,7 @@
       .catch((err) => {
         if (id !== app.renderId || handleFatal(err)) return;
         const view = make('div', 'view');
-        view.append(notice(errorText(err), 'notice--error'), button('Try again', 'btn btn--ghost btn--sm', render));
+        view.append(notice(errorText(err), 'notice--error'), button(t('Try again'), 'btn btn--ghost btn--sm', render));
         board.replaceChildren(view);
       });
   }
@@ -623,23 +623,23 @@
     const view = make('div', 'view');
     const empty = make('div', 'empty');
     empty.append(
-      make('p', 'view__title', 'Create your first payment page'),
-      make('p', 'hint', 'A payment page has its own address, orders, countries and payment instructions. Your clients enter their order number, choose a country and see how to pay you.'),
-      link('Create a payment page', '#/new', 'btn')
+      make('p', 'view__title', t('Create your first payment page')),
+      make('p', 'hint', t('A payment page has its own address, orders, countries and payment instructions. Your clients enter their order number, choose a country and see how to pay you.')),
+      link(t('Create a payment page'), '#/new', 'btn')
     );
     view.append(empty);
-    board.replaceChildren(boardHead(`Hi, ${app.profile.email.split('@')[0]}`), view);
+    board.replaceChildren(boardHead(t('Hi, {name}', { name: app.profile.email.split('@')[0] })), view);
   }
 
   function newProjectView(board) {
     const view = make('div', 'view');
     const form = make('form', 'form');
     const error = notice('', 'notice--error');
-    const name = input('', { maxLength: 60, placeholder: 'My Studio' });
+    const name = input('', { maxLength: 60, placeholder: t('My Studio') });
     const slug = input('', { maxLength: 32, placeholder: 'my-studio', autocomplete: 'off' });
     const currency = select(CURRENCIES.map((code) => [code, code]), 'USD');
     const percent = input('50', { inputMode: 'numeric', maxLength: 3 });
-    const submit = make('button', 'btn', 'Create payment page');
+    const submit = make('button', 'btn', t('Create payment page'));
     const preview = make('p', 'hint mono');
     let slugTouched = false;
 
@@ -663,13 +663,13 @@
 
     const grid = make('div', 'grid2');
     grid.append(
-      field('Currency', currency),
-      field('Deposit, %', percent, '0 or 100 = the client pays everything at once.')
+      field(t('Currency'), currency),
+      field(t('Deposit, %'), percent, t('0 or 100 = the client pays everything at once.'))
     );
 
     form.append(
-      field('Name', name, 'Shown to your clients at the top of the page.'),
-      field('Address', slug, '3–32 characters: latin letters, digits, dashes.'),
+      field(t('Name'), name, t('Shown to your clients at the top of the page.')),
+      field(t('Address'), slug, t('3–32 characters: latin letters, digits, dashes.')),
       preview,
       grid,
       error,
@@ -681,11 +681,11 @@
       event.preventDefault();
       error.hidden = true;
       const pct = Number(percent.value);
-      if (!name.value.trim()) return showError(error, 'Enter a name.');
-      if (!SLUG_RE.test(slug.value) || slug.value.includes('--')) return showError(error, 'Address: 3–32 characters, lowercase latin letters, digits and single dashes.');
-      if (!Number.isInteger(pct) || pct < 0 || pct > 100) return showError(error, 'Deposit must be a whole number from 0 to 100.');
+      if (!name.value.trim()) return showError(error, t('Enter a name.'));
+      if (!SLUG_RE.test(slug.value) || slug.value.includes('--')) return showError(error, t('Address: 3–32 characters, lowercase latin letters, digits and single dashes.'));
+      if (!Number.isInteger(pct) || pct < 0 || pct > 100) return showError(error, t('Deposit must be a whole number from 0 to 100.'));
 
-      busy(submit, true, 'Creating…');
+      busy(submit, true, t('Creating…'));
       try {
         const project = await db.insert('projects', {
           name: name.value.trim(),
@@ -694,7 +694,7 @@
           deposit_percent: pct,
         });
         replaceProject(project);
-        toast('Payment page created. Now choose the countries.');
+        toast(t('Payment page created. Now choose the countries.'));
         go(`#/p/${project.id}/countries`);
       } catch (err) {
         if (handleFatal(err)) return;
@@ -704,7 +704,7 @@
     });
 
     view.append(form);
-    board.replaceChildren(boardHead('New payment page'), view);
+    board.replaceChildren(boardHead(t('New payment page')), view);
     name.focus({ preventScroll: true });
   }
 
@@ -714,13 +714,13 @@
     const error = notice('', 'notice--error');
     const password = input('', { type: 'password', autocomplete: 'new-password', maxLength: 72 });
     const repeat = input('', { type: 'password', autocomplete: 'new-password', maxLength: 72 });
-    const submit = make('button', 'btn', 'Change password');
+    const submit = make('button', 'btn', t('Change password'));
     submit.type = 'submit';
 
     form.append(
-      make('p', 'hint', `Signed in as ${app.profile.email}.`),
-      field('New password', password, 'At least 10 characters.'),
-      field('Repeat password', repeat),
+      make('p', 'hint', t('Signed in as {email}.', { email: app.profile.email })),
+      field(t('New password'), password, t('At least 10 characters.')),
+      field(t('Repeat password'), repeat),
       error,
       submit
     );
@@ -728,13 +728,13 @@
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       error.hidden = true;
-      if (password.value.length < 10) return showError(error, 'Password must be at least 10 characters.');
-      if (password.value !== repeat.value) return showError(error, 'Passwords do not match.');
+      if (password.value.length < 10) return showError(error, t('Password must be at least 10 characters.'));
+      if (password.value !== repeat.value) return showError(error, t('Passwords do not match.'));
       busy(submit, true);
       try {
         await auth.setPassword(password.value);
         form.reset();
-        toast('Password changed.');
+        toast(t('Password changed.'));
       } catch (err) {
         if (handleFatal(err)) return;
         showError(error, err);
@@ -743,7 +743,7 @@
     });
 
     view.append(form);
-    board.replaceChildren(boardHead('Account'), view);
+    board.replaceChildren(boardHead(t('Account')), view);
   }
 
   // =====================================================================
@@ -754,17 +754,17 @@
     const count = app.newReports.get(project.id) || 0;
     const url = publicUrl(project);
     const linkRow = make('div', 'board__link');
-    linkRow.append(externalLink(url, url), copyButton(url, 'Copy link', 'btn btn--ghost btn--sm'));
-    if (project.status === 'paused') linkRow.append(statusPill('Paused', 'unpaid'));
-    if (project.status === 'suspended') linkRow.append(statusPill('Suspended by FORMIS', 'error'));
+    linkRow.append(externalLink(url, url), copyButton(url, t('Copy link'), 'btn btn--ghost btn--sm'));
+    if (project.status === 'paused') linkRow.append(statusPill(t('Paused'), 'unpaid'));
+    if (project.status === 'suspended') linkRow.append(statusPill(t('Suspended by FORMIS'), 'error'));
 
     const nav = make('nav', 'nav');
     [
-      ['orders', 'Orders'],
-      ['methods', 'Payment methods'],
-      ['countries', 'Countries'],
-      ['reports', 'Payments to check'],
-      ['settings', 'Settings'],
+      ['orders', t('Orders')],
+      ['methods', t('Payment methods')],
+      ['countries', t('Countries')],
+      ['reports', t('Payments to check')],
+      ['settings', t('Settings')],
     ].forEach(([key, label]) => {
       const item = link(label, `#/p/${project.id}/${key}`);
       if (key === 'reports' && count) item.append(make('span', 'count', String(count)));
@@ -774,7 +774,7 @@
 
     const head = boardHead(project.name, [linkRow, nav]);
     const view = make('div', 'view');
-    view.append(make('p', 'loading', 'Loading'));
+    view.append(make('p', 'loading', t('Loading')));
     board.replaceChildren(head, view);
 
     const views = { orders: ordersTab, methods: methodsTab, countries: countriesTab, reports: reportsTab, settings: settingsTab };
@@ -790,7 +790,7 @@
       const rows = await db.select('orders', `select=*&id=eq.${encodeURIComponent(sub)}&project_id=eq.${project.id}`);
       if (!alive()) return;
       if (!rows.length) {
-        view.replaceChildren(notice('Order not found.', 'notice--error'), link('Back to orders', `#/p/${project.id}/orders`, 'btn btn--ghost btn--sm'));
+        view.replaceChildren(notice(t('Order not found.'), 'notice--error'), link(t('Back to orders'), `#/p/${project.id}/orders`, 'btn btn--ghost btn--sm'));
         return;
       }
       return orderForm(view, project, rows[0]);
@@ -808,41 +808,41 @@
     if (!ready || !orders.length) {
       const list = make('ol', 'checklist');
       const steps = [
-        [project.countries.length > 0, 'Choose the countries your clients pay from', `#/p/${project.id}/countries`],
-        [methods.some((m) => m.enabled), 'Add a payment method with instructions', `#/p/${project.id}/methods/new`],
-        [orders.length > 0, 'Create the first order', `#/p/${project.id}/orders/new`],
-        [false, 'Send the client the payment link from the order page', ''],
+        [project.countries.length > 0, t('Choose the countries your clients pay from'), `#/p/${project.id}/countries`],
+        [methods.some((m) => m.enabled), t('Add a payment method with instructions'), `#/p/${project.id}/methods/new`],
+        [orders.length > 0, t('Create the first order'), `#/p/${project.id}/orders/new`],
+        [false, t('Send the client the payment link from the order page'), ''],
       ];
       steps.forEach(([done, text, href]) => {
         const item = make('li', done ? 'is-done' : '', text);
-        if (!done && href) item.append(link('Open →', href));
+        if (!done && href) item.append(link(t('Open →'), href));
         list.append(item);
       });
-      parts.push(make('p', 'view__title', 'Set up this page'), list);
+      parts.push(make('p', 'view__title', t('Set up this page')), list);
     }
 
     const toolbar = make('div', 'toolbar');
-    const search = input('', { placeholder: 'Search by order or client', small: true });
+    const search = input('', { placeholder: t('Search by order or client'), small: true });
     search.type = 'search';
     const filter = select(
       [
-        ['all', 'All orders'],
-        ['due', 'Waiting for payment'],
-        ['wait', 'In progress'],
-        ['paid', 'Paid'],
-        ['unpriced', 'No price'],
-        ['cancelled', 'Cancelled'],
+        ['all', t('All orders')],
+        ['due', t('Waiting for payment')],
+        ['wait', t('In progress')],
+        ['paid', t('Paid')],
+        ['unpriced', t('No price')],
+        ['cancelled', t('Cancelled')],
       ],
       'all'
     );
     filter.classList.add('input--sm');
-    toolbar.append(search, filter, link('+ New order', `#/p/${project.id}/orders/new`, 'btn btn--sm'));
+    toolbar.append(search, filter, link(t('+ New order'), `#/p/${project.id}/orders/new`, 'btn btn--sm'));
 
     const wrap = make('div', 'table-wrap');
     const table = make('table', 'table');
     const thead = make('thead');
     const headRow = make('tr');
-    ['Order', 'Client', 'Total', 'Status', 'Created'].forEach((text, index) => {
+    [t('Order'), t('Client'), t('Total'), t('Status'), t('Created')].forEach((text, index) => {
       const th = make('th', index === 2 ? 'num' : '', text);
       headRow.append(th);
     });
@@ -887,14 +887,14 @@
       );
 
       wrap.hidden = !shown.length;
-      empty.textContent = orders.length ? 'No orders match.' : 'No orders yet.';
+      empty.textContent = orders.length ? t('No orders match.') : t('No orders yet.');
       empty.hidden = Boolean(shown.length);
     }
 
     search.addEventListener('input', draw);
     filter.addEventListener('change', draw);
     parts.push(toolbar, wrap, empty);
-    if (orders.length >= 1000) parts.push(make('p', 'hint', 'Showing the latest 1000 orders. Use search to find older ones by number.'));
+    if (orders.length >= 1000) parts.push(make('p', 'hint', t('Showing the latest 1000 orders. Use search to find older ones by number.')));
 
     view.replaceChildren(...parts);
     draw();
@@ -905,21 +905,21 @@
     const form = make('form', 'form');
     const error = notice('', 'notice--error');
     const number = input(order ? order.number : randomCode(6), { maxLength: 24, autocomplete: 'off' });
-    const generate = button('New number', 'btn btn--ghost btn--sm', () => {
+    const generate = button(t('New number'), 'btn btn--ghost btn--sm', () => {
       number.value = randomCode(6);
     });
-    const client = input(order ? order.client : '', { maxLength: 80, placeholder: 'Name or @username' });
-    const total = input(order && order.total !== null ? order.total : '', { inputMode: 'decimal', maxLength: 14, placeholder: `Amount in ${project.currency}` });
+    const client = input(order ? order.client : '', { maxLength: 80, placeholder: t('Name or @username') });
+    const total = input(order && order.total !== null ? order.total : '', { inputMode: 'decimal', maxLength: 14, placeholder: t('Amount in {currency}', { currency: project.currency }) });
     const percent = input(order && order.deposit_percent !== null ? order.deposit_percent : '', {
       inputMode: 'numeric',
       maxLength: 3,
-      placeholder: `Default: ${project.deposit_percent}%`,
+      placeholder: t('Default: {percent}%', { percent: project.deposit_percent }),
     });
     const stage = select(Object.entries(STAGES), order ? order.stage : 'new');
-    const deposit = checkbox('Deposit received', order && order.deposit_paid);
-    const paid = checkbox('Fully paid', order && order.paid);
-    const note = textarea(order ? order.note : '', { rows: 3, maxLength: 1000, placeholder: 'Only you see this note.' });
-    const submit = make('button', 'btn', isNew ? 'Create order' : 'Save');
+    const deposit = checkbox(t('Deposit received'), order && order.deposit_paid);
+    const paid = checkbox(t('Fully paid'), order && order.paid);
+    const note = textarea(order ? order.note : '', { rows: 3, maxLength: 1000, placeholder: t('Only you see this note.') });
+    const submit = make('button', 'btn', isNew ? t('Create order') : t('Save'));
 
     number.classList.add('mono');
     number.addEventListener('input', () => {
@@ -927,20 +927,20 @@
     });
     submit.type = 'submit';
 
-    const numberField = field('Order number', number, 'Random numbers are harder to guess. Letters, digits, dashes; 3–24 characters.');
+    const numberField = field(t('Order number'), number, t('Random numbers are harder to guess. Letters, digits, dashes; 3–24 characters.'));
     const numberRow = make('div', 'field__row');
     numberField.replaceChild(numberRow, number);
     numberRow.append(number);
     if (isNew) numberRow.append(generate);
 
     const money = make('div', 'grid2');
-    money.append(field(`Total, ${project.currency}`, total, 'Leave empty if the price is not set yet.'), field('Deposit, %', percent, 'Empty = page default.'));
+    money.append(field(t('Total, {currency}', { currency: project.currency }), total, t('Leave empty if the price is not set yet.')), field(t('Deposit, %'), percent, t('Empty = page default.')));
 
     const flags = make('div', 'section');
-    flags.append(make('p', 'section__title', 'Status'), field('Stage', stage, 'The final payment opens for the client when the stage is Done.'), deposit.wrap, paid.wrap);
+    flags.append(make('p', 'section__title', t('Status')), field(t('Stage'), stage, t('The final payment opens for the client when the stage is Done.')), deposit.wrap, paid.wrap);
 
     const actions = make('div', 'form__actions');
-    actions.append(submit, link('Back to orders', `#/p/${project.id}/orders`, 'btn btn--ghost'));
+    actions.append(submit, link(t('Back to orders'), `#/p/${project.id}/orders`, 'btn btn--ghost'));
 
     const parts = [];
 
@@ -954,7 +954,7 @@
       const url = publicUrl(project, order.number);
       const row = make('div', 'detail__row');
       row.append(make('div', 'detail__value', url), copyButton(url));
-      share.append(make('p', 'section__title', 'Payment link for the client'), row);
+      share.append(make('p', 'section__title', t('Payment link for the client')), row);
       if (order.country || order.method_id) {
         let methodTitle = '';
         if (order.method_id) {
@@ -962,24 +962,24 @@
           methodTitle = rows[0] ? rows[0].title : '';
         }
         const chosen = [order.country ? countryName(order.country) : '', methodTitle].filter(Boolean).join(' · ');
-        share.append(make('p', 'hint', `Client chose: ${chosen}`));
+        share.append(make('p', 'hint', t('Client chose: {choice}', { choice: chosen })));
       }
       parts.push(share);
     }
 
-    form.append(numberField, field('Client', client, 'Shown to the client partly hidden, e.g. “Jo***”.'), money, flags, field('Private note', note), error, actions);
+    form.append(numberField, field(t('Client'), client, t('Shown to the client partly hidden, e.g. “Jo***”.')), money, flags, field(t('Private note'), note), error, actions);
     parts.push(form);
 
     if (!isNew) {
       const danger = make('div', 'section section--danger');
-      const remove = button('Delete order', 'btn btn--danger btn--sm', async () => {
-        const ok = await confirmDialog({ title: `Delete order ${order.number}?`, text: 'Its payment reports are deleted too. This cannot be undone.', confirm: 'Delete', danger: true });
+      const remove = button(t('Delete order'), 'btn btn--danger btn--sm', async () => {
+        const ok = await confirmDialog({ title: t('Delete order {number}?', { number: order.number }), text: t('Its payment reports are deleted too. This cannot be undone.'), confirm: t('Delete'), danger: true });
         if (!ok) return;
-        busy(remove, true, 'Deleting…');
+        busy(remove, true, t('Deleting…'));
         try {
           await db.remove('orders', order.id);
           await loadProjects();
-          toast('Order deleted.');
+          toast(t('Order deleted.'));
           go(`#/p/${project.id}/orders`);
         } catch (err) {
           if (handleFatal(err)) return;
@@ -987,7 +987,7 @@
           busy(remove, false);
         }
       });
-      danger.append(make('p', 'section__title', 'Danger zone'), remove);
+      danger.append(make('p', 'section__title', t('Danger zone')), remove);
       parts.push(danger);
     }
 
@@ -1000,9 +1000,9 @@
       const pctText = percent.value.trim();
       const pct = pctText === '' ? null : Number(pctText);
 
-      if (!ORDER_RE.test(num)) return showError(error, 'Order number: 3–24 characters, latin letters, digits and dashes.');
-      if (Number.isNaN(amount)) return showError(error, 'Total must be a number like 250 or 99.90.');
-      if (pct !== null && (!Number.isInteger(pct) || pct < 0 || pct > 100)) return showError(error, 'Deposit must be a whole number from 0 to 100.');
+      if (!ORDER_RE.test(num)) return showError(error, t('Order number: 3–24 characters, latin letters, digits and dashes.'));
+      if (Number.isNaN(amount)) return showError(error, t('Total must be a number like 250 or 99.90.'));
+      if (pct !== null && (!Number.isInteger(pct) || pct < 0 || pct > 100)) return showError(error, t('Deposit must be a whole number from 0 to 100.'));
 
       const row = {
         number: num,
@@ -1019,11 +1019,11 @@
       try {
         if (isNew) {
           const created = await db.insert('orders', { ...row, project_id: project.id });
-          toast('Order created. Copy the payment link and send it to the client.');
+          toast(t('Order created. Copy the payment link and send it to the client.'));
           go(`#/p/${project.id}/orders/${created.id}`);
         } else {
           await db.update('orders', order.id, row);
-          toast('Saved.');
+          toast(t('Saved.'));
           render();
         }
       } catch (err) {
@@ -1039,7 +1039,7 @@
   // ---------- Payment methods ----------
 
   function countriesSummary(list) {
-    if (!list.length) return 'All countries of this page';
+    if (!list.length) return t('All countries of this page');
     const names = list.slice(0, 3).map(countryName).join(', ');
     return list.length > 3 ? `${names} +${list.length - 3}` : names;
   }
@@ -1053,7 +1053,7 @@
     if (sub) {
       const method = methods.find((item) => item.id === sub);
       if (!method) {
-        view.replaceChildren(notice('Payment method not found.', 'notice--error'));
+        view.replaceChildren(notice(t('Payment method not found.'), 'notice--error'));
         return;
       }
       return methodForm(view, project, method, alive);
@@ -1062,15 +1062,15 @@
     const parts = [];
     const toolbar = make('div', 'toolbar');
     toolbar.append(
-      make('p', 'hint', 'Clients see the methods available for their country, in this order.'),
+      make('p', 'hint', t('Clients see the methods available for their country, in this order.')),
       make('span', 'toolbar__spacer'),
-      link('+ New method', `#/p/${project.id}/methods/new`, 'btn btn--sm')
+      link(t('+ New method'), `#/p/${project.id}/methods/new`, 'btn btn--sm')
     );
     parts.push(toolbar);
 
     if (!project.countries.length) {
-      const warn = notice('No countries are chosen yet, so clients cannot see any method. ');
-      warn.append(link('Choose countries', `#/p/${project.id}/countries`));
+      const warn = notice(t('No countries are chosen yet, so clients cannot see any method. '));
+      warn.append(link(t('Choose countries'), `#/p/${project.id}/countries`));
       parts.push(warn);
     }
 
@@ -1102,14 +1102,14 @@
       title.append(meta);
 
       const actions = make('div', 'item__actions');
-      if (!method.enabled) actions.append(statusPill('Off', 'muted'));
+      if (!method.enabled) actions.append(statusPill(t('Off'), 'muted'));
       const up = button('↑', 'icon-btn', () => move(index, -1));
       const down = button('↓', 'icon-btn', () => move(index, 1));
       up.disabled = index === 0;
       down.disabled = index === methods.length - 1;
-      up.setAttribute('aria-label', 'Move up');
-      down.setAttribute('aria-label', 'Move down');
-      actions.append(up, down, link('Edit', `#/p/${project.id}/methods/${method.id}`, 'btn btn--ghost btn--sm'));
+      up.setAttribute('aria-label', t('Move up'));
+      down.setAttribute('aria-label', t('Move down'));
+      actions.append(up, down, link(t('Edit'), `#/p/${project.id}/methods/${method.id}`, 'btn btn--ghost btn--sm'));
 
       head.append(title, actions);
       item.append(head);
@@ -1120,9 +1120,9 @@
     else {
       const empty = make('div', 'empty');
       empty.append(
-        make('p', 'view__title', 'No payment methods yet'),
-        make('p', 'hint', 'A method is a way to pay you: card or bank details, a payment link or gift card certificates, with step-by-step instructions.'),
-        link('Add the first method', `#/p/${project.id}/methods/new`, 'btn')
+        make('p', 'view__title', t('No payment methods yet')),
+        make('p', 'hint', t('A method is a way to pay you: card or bank details, a payment link or gift card certificates, with step-by-step instructions.')),
+        link(t('Add the first method'), `#/p/${project.id}/methods/new`, 'btn')
       );
       parts.push(empty);
     }
@@ -1135,26 +1135,26 @@
     const form = make('form', 'form');
     const error = notice('', 'notice--error');
     const kind = select(Object.entries(KINDS), method ? method.kind : 'card');
-    const title = input(method ? method.title : '', { maxLength: 60, placeholder: 'Bank card' });
+    const title = input(method ? method.title : '', { maxLength: 60, placeholder: t('Bank card') });
     const details = input(method ? method.details : '', { maxLength: 500 });
-    const steps = textarea(method ? method.steps : '', { rows: 8, maxLength: 4000, placeholder: 'Open your banking app\nSend {amount} to the card above\nWrite {order} in the payment comment' });
-    const note = textarea(method ? method.note : '', { rows: 3, maxLength: 1000, placeholder: 'Optional: a short warning or tip shown under the instructions.' });
-    const enabled = checkbox('Show this method to clients', method ? method.enabled : true);
-    const submit = make('button', 'btn', isNew ? 'Add method' : 'Save');
+    const steps = textarea(method ? method.steps : '', { rows: 8, maxLength: 4000, placeholder: t('Open your banking app\nSend {amount} to the card above\nWrite {order} in the payment comment') });
+    const note = textarea(method ? method.note : '', { rows: 3, maxLength: 1000, placeholder: t('Optional: a short warning or tip shown under the instructions.') });
+    const enabled = checkbox(t('Show this method to clients'), method ? method.enabled : true);
+    const submit = make('button', 'btn', isNew ? t('Add method') : t('Save'));
     submit.type = 'submit';
     details.classList.add('mono');
 
-    const detailsField = field('Details', details);
+    const detailsField = field(t('Details'), details);
     const detailsLabel = detailsField.querySelector('label');
     const detailsHint = make('p', 'hint');
     detailsField.append(detailsHint);
 
     function updateKind() {
       const texts = {
-        card: ['Card number or bank details', 'Shown with a Copy button. Digits are copied without spaces.', '4242 4242 4242 4242'],
-        link: ['Payment link', 'Must start with https://. The client gets an “Open payment page” button.', 'https://'],
-        cert: ['Gift card shop link (optional)', 'If it is an https:// link, the client gets an “Open gift card shop” button. The client then enters certificate codes and amounts.', 'https://'],
-        other: ['Payment details', 'Any text the client needs to copy: wallet, account, phone number…', ''],
+        card: [t('Card number or bank details'), t('Shown with a Copy button. Digits are copied without spaces.'), '4242 4242 4242 4242'],
+        link: [t('Payment link'), t('Must start with https://. The client gets an “Open payment page” button.'), 'https://'],
+        cert: [t('Gift card shop link (optional)'), t('If it is an https:// link, the client gets an “Open gift card shop” button. The client then enters certificate codes and amounts.'), 'https://'],
+        other: [t('Payment details'), t('Any text the client needs to copy: wallet, account, phone number…'), ''],
       };
       const [label, hint, placeholder] = texts[kind.value];
       detailsLabel.textContent = label;
@@ -1166,7 +1166,7 @@
 
     // Countries for this method
     const scope = make('div', 'section');
-    const allBox = checkbox('Available in all countries of this page', !method || !method.countries.length);
+    const allBox = checkbox(t('Available in all countries of this page'), !method || !method.countries.length);
     const pick = make('div', 'pick');
     const chosen = new Set(method ? method.countries : []);
     const available = countries.filter((item) => project.countries.includes(item.code));
@@ -1190,25 +1190,25 @@
     allBox.box.addEventListener('change', updateScope);
     updateScope();
 
-    scope.append(make('p', 'section__title', 'Countries'), allBox.wrap);
+    scope.append(make('p', 'section__title', t('Countries')), allBox.wrap);
     if (available.length) scope.append(pick);
     else {
-      const warn = notice('This page has no countries yet. ');
-      warn.append(link('Choose countries', `#/p/${project.id}/countries`));
+      const warn = notice(t('This page has no countries yet. '));
+      warn.append(link(t('Choose countries'), `#/p/${project.id}/countries`));
       scope.append(warn);
     }
 
     const head = make('div', 'grid2');
-    head.append(field('Type', kind), field('Title', title, 'Shown on the tab, e.g. “Visa / Mastercard”.'));
+    head.append(field(t('Type'), kind), field(t('Title'), title, t('Shown on the tab, e.g. “Visa / Mastercard”.')));
 
     const actions = make('div', 'form__actions');
-    actions.append(submit, link('Back to methods', `#/p/${project.id}/methods`, 'btn btn--ghost'));
+    actions.append(submit, link(t('Back to methods'), `#/p/${project.id}/methods`, 'btn btn--ghost'));
 
     form.append(
       head,
       detailsField,
-      field('Instructions', steps, 'One step per line. A line starting with “# ” becomes a heading. You can use {order}, {amount}, {total}, {deposit}, {remaining}, {details}.'),
-      field('Note', note),
+      field(t('Instructions'), steps, t('One step per line. A line starting with “# ” becomes a heading. You can use {order}, {amount}, {total}, {deposit}, {remaining}, {details}.')),
+      field(t('Note'), note),
       scope,
       enabled.wrap,
       error,
@@ -1219,13 +1219,13 @@
 
     if (!isNew) {
       const danger = make('div', 'section section--danger');
-      const remove = button('Delete method', 'btn btn--danger btn--sm', async () => {
-        const ok = await confirmDialog({ title: `Delete “${method.title}”?`, text: 'Clients will no longer see it. Reports that used it stay.', confirm: 'Delete', danger: true });
+      const remove = button(t('Delete method'), 'btn btn--danger btn--sm', async () => {
+        const ok = await confirmDialog({ title: t('Delete “{name}”?', { name: method.title }), text: t('Clients will no longer see it. Reports that used it stay.'), confirm: t('Delete'), danger: true });
         if (!ok) return;
-        busy(remove, true, 'Deleting…');
+        busy(remove, true, t('Deleting…'));
         try {
           await db.remove('methods', method.id);
-          toast('Method deleted.');
+          toast(t('Method deleted.'));
           go(`#/p/${project.id}/methods`);
         } catch (err) {
           if (handleFatal(err)) return;
@@ -1233,7 +1233,7 @@
           busy(remove, false);
         }
       });
-      danger.append(make('p', 'section__title', 'Danger zone'), remove);
+      danger.append(make('p', 'section__title', t('Danger zone')), remove);
       parts.push(danger);
     }
 
@@ -1242,9 +1242,9 @@
       error.hidden = true;
 
       const value = details.value.trim();
-      if (!title.value.trim()) return showError(error, 'Enter a title.');
+      if (!title.value.trim()) return showError(error, t('Enter a title.'));
       if (kind.value === 'link' && !/^https:\/\/[^\s<>"']+$/.test(value)) return showError(error, 'A payment link must start with https:// and contain no spaces.');
-      if (!allBox.box.checked && !chosen.size) return showError(error, 'Choose at least one country, or make the method available in all countries.');
+      if (!allBox.box.checked && !chosen.size) return showError(error, t('Choose at least one country, or make the method available in all countries.'));
 
       const row = {
         kind: kind.value,
@@ -1262,10 +1262,10 @@
           const existing = await db.select('methods', `select=position&project_id=eq.${project.id}&order=position.desc&limit=1`);
           row.position = Math.min(existing.length ? existing[0].position + 10 : 0, 10000);
           await db.insert('methods', { ...row, project_id: project.id });
-          toast('Payment method added.');
+          toast(t('Payment method added.'));
         } else {
           await db.update('methods', method.id, row);
-          toast('Saved.');
+          toast(t('Saved.'));
         }
         if (alive()) go(`#/p/${project.id}/methods`);
       } catch (err) {
@@ -1283,15 +1283,15 @@
   function countriesTab(view, alive, project) {
     const chosen = new Set(project.countries);
     const toolbar = make('div', 'toolbar');
-    const search = input('', { placeholder: 'Search country', small: true });
+    const search = input('', { placeholder: t('Search country'), small: true });
     search.type = 'search';
     const counter = make('span', 'hint mono');
     const pick = make('div', 'pick');
-    const save = button('Save countries');
+    const save = button(t('Save countries'));
     const boxes = new Map();
 
     function updateCounter() {
-      counter.textContent = `${chosen.size} selected`;
+      counter.textContent = t('{count} selected', { count: chosen.size });
     }
 
     countries.forEach((item) => {
@@ -1321,7 +1321,7 @@
       });
     });
 
-    const all = button('Select shown', 'btn btn--ghost btn--sm', () => {
+    const all = button(t('Select shown'), 'btn btn--ghost btn--sm', () => {
       visible().forEach((label) => {
         const box = label.querySelector('input');
         box.checked = true;
@@ -1329,7 +1329,7 @@
       });
       updateCounter();
     });
-    const none = button('Clear shown', 'btn btn--ghost btn--sm', () => {
+    const none = button(t('Clear shown'), 'btn btn--ghost btn--sm', () => {
       visible().forEach((label) => {
         const box = label.querySelector('input');
         box.checked = false;
@@ -1343,7 +1343,7 @@
       try {
         const updated = await db.update('projects', project.id, { countries: [...chosen].sort() });
         replaceProject(updated);
-        toast('Countries saved.');
+        toast(t('Countries saved.'));
         render();
       } catch (err) {
         if (handleFatal(err)) return;
@@ -1356,7 +1356,7 @@
     const actions = make('div', 'form__actions');
     actions.append(save);
     view.replaceChildren(
-      make('p', 'hint', 'Clients choose one of these countries, then see the payment methods you made for it.'),
+      make('p', 'hint', t('Clients choose one of these countries, then see the payment methods you made for it.')),
       toolbar,
       pick,
       actions
@@ -1374,8 +1374,8 @@
 
     const toolbar = make('div', 'tabs');
     [
-      ['', 'Waiting for check'],
-      ['all', 'All reports'],
+      ['', t('Waiting for check')],
+      ['all', t('All reports')],
     ].forEach(([key, label]) => {
       const tab = button(label, '', () => go(`#/p/${project.id}/reports${key ? `/${key}` : ''}`));
       tab.setAttribute('aria-selected', String((key === 'all') === showAll));
@@ -1383,11 +1383,11 @@
     });
 
     const parts = [toolbar];
-    const phaseNames = { deposit: 'Deposit', final: 'Final payment', full: 'Full payment' };
-    const statusNames = { new: ['To check', 'unpaid'], confirmed: ['Confirmed', 'paid'], rejected: ['Rejected', 'error'] };
+    const phaseNames = { deposit: t('Deposit'), final: t('Final payment'), full: t('Full payment') };
+    const statusNames = { new: [t('To check'), 'unpaid'], confirmed: [t('Confirmed'), 'paid'], rejected: [t('Rejected'), 'error'] };
 
     if (!reports.length) {
-      parts.push(notice(showAll ? 'No reports yet.' : 'Nothing to check. When a client presses “I have paid” or sends certificates, it appears here.'));
+      parts.push(notice(showAll ? t('No reports yet.') : t('Nothing to check. When a client presses “I have paid” or sends certificates, it appears here.')));
     }
 
     const list = make('div', 'items');
@@ -1397,11 +1397,11 @@
       const head = make('div', 'item__head');
       const titleBox = make('div');
       const title = make('p', 'item__title');
-      title.append(`${phaseNames[report.phase]} · `, link(report.order_number || 'order', `#/p/${project.id}/orders/${report.order_id}`));
+      title.append(`${phaseNames[report.phase]} · `, link(report.order_number || t('order'), `#/p/${project.id}/orders/${report.order_id}`));
       const meta = make('div', 'item__meta');
       meta.append(
-        make('span', '', report.kind === 'certs' ? 'Certificates sent' : 'Client pressed “I have paid”'),
-        make('span', '', report.method_title || 'Method deleted'),
+        make('span', '', report.kind === 'certs' ? t('Certificates sent') : t('Client pressed “I have paid”')),
+        make('span', '', report.method_title || t('Method deleted')),
         make('span', '', report.country ? countryName(report.country) : '—'),
         make('span', '', fmtDate(report.created_at))
       );
@@ -1411,7 +1411,7 @@
       item.append(head);
 
       const amount = make('p', 'hint');
-      amount.append('Amount due at that moment: ', make('b', 'mono', formatMoney(report.due, report.currency)));
+      amount.append(t('Amount due at that moment: '), make('b', 'mono', formatMoney(report.due, report.currency)));
       item.append(amount);
 
       if (report.kind === 'certs' && Array.isArray(report.items)) {
@@ -1422,32 +1422,32 @@
           row.append(make('div', 'detail__value', String(cert.code)), make('div', 'detail__value num', formatMoney(cert.amount, report.currency)), copyButton(String(cert.code)));
           item.append(row);
         });
-        item.append(make('p', 'hint mono', `Total of certificates: ${formatMoney(sum, report.currency)}`));
+        item.append(make('p', 'hint mono', t('Total of certificates: {sum}', { sum: formatMoney(sum, report.currency) })));
       }
 
       if (report.status === 'new') {
         const actions = make('div', 'item__actions');
-        const accept = button('Confirm payment', 'btn btn--sm');
-        const reject = button('Reject', 'btn btn--ghost btn--sm');
+        const accept = button(t('Confirm payment'), 'btn btn--sm');
+        const reject = button(t('Reject'), 'btn btn--ghost btn--sm');
 
         async function review(ok) {
           const confirmed = await confirmDialog(
             ok
               ? {
-                  title: 'Confirm this payment?',
+                  title: t('Confirm this payment?'),
                   text: report.phase === 'deposit'
-                    ? 'The order will be marked “Deposit received” and moved to In progress.'
-                    : 'The order will be marked “Fully paid” and Done.',
-                  confirm: 'Confirm payment',
+                    ? t('The order will be marked “Deposit received” and moved to In progress.')
+                    : t('The order will be marked “Fully paid” and Done.'),
+                  confirm: t('Confirm payment'),
                 }
-              : { title: 'Reject this report?', text: 'The order stays unpaid. Tell the client why.', confirm: 'Reject', danger: true }
+              : { title: t('Reject this report?'), text: t('The order stays unpaid. Tell the client why.'), confirm: t('Reject'), danger: true }
           );
           if (!confirmed) return;
-          busy(ok ? accept : reject, true, 'Saving…');
+          busy(ok ? accept : reject, true, t('Saving…'));
           try {
             await rpc('review_report', { p_id: report.id, p_accept: ok });
             await loadProjects();
-            toast(ok ? 'Payment confirmed.' : 'Report rejected.');
+            toast(ok ? t('Payment confirmed.') : t('Report rejected.'));
             render();
           } catch (err) {
             if (handleFatal(err)) return;
@@ -1461,7 +1461,7 @@
         actions.append(accept, reject);
         item.append(actions);
       } else if (report.reviewed_at) {
-        item.append(make('p', 'hint', `Checked ${fmtDate(report.reviewed_at)}`));
+        item.append(make('p', 'hint', t('Checked {date}', { date: fmtDate(report.reviewed_at) })));
       }
 
       list.append(item);
@@ -1481,15 +1481,15 @@
     const currency = select([...new Set([project.currency, ...CURRENCIES])].map((code) => [code, code]), project.currency);
     const percent = input(project.deposit_percent, { inputMode: 'numeric', maxLength: 3 });
     const email = input(project.contact_email, { type: 'email', maxLength: 120, placeholder: 'support@example.com' });
-    const contactNote = textarea(project.contact_note, { rows: 3, maxLength: 300, placeholder: 'Optional: working hours, Telegram, anything clients should know.' });
+    const contactNote = textarea(project.contact_note, { rows: 3, maxLength: 300, placeholder: t('Optional: working hours, Telegram, anything clients should know.') });
     const status = select(
       [
-        ['active', 'Active: clients can pay'],
-        ['paused', 'Paused: the page shows “payments paused”'],
+        ['active', t('Active: clients can pay')],
+        ['paused', t('Paused: the page shows “payments paused”')],
       ],
       project.status === 'paused' ? 'paused' : 'active'
     );
-    const submit = make('button', 'btn', 'Save settings');
+    const submit = make('button', 'btn', t('Save settings'));
     submit.type = 'submit';
     slug.classList.add('mono');
     slug.addEventListener('input', () => {
@@ -1498,40 +1498,40 @@
 
     const parts = [];
     if (project.status === 'suspended') {
-      parts.push(notice('FORMIS suspended this payment page, so clients cannot open it. Contact FORMIS to restore it.', 'notice--error'));
+      parts.push(notice(t('FORMIS suspended this payment page, so clients cannot open it. Contact FORMIS to restore it.'), 'notice--error'));
       status.disabled = true;
     }
 
     const grid = make('div', 'grid2');
-    grid.append(field('Currency', currency), field('Deposit, %', percent, '0 or 100 = everything at once. Orders can override it.'));
+    grid.append(field(t('Currency'), currency), field(t('Deposit, %'), percent, t('0 or 100 = everything at once. Orders can override it.')));
 
     form.append(
-      field('Name', name),
-      field('Address', slug, 'Changing it breaks links you already sent.'),
+      field(t('Name'), name),
+      field(t('Address'), slug, t('Changing it breaks links you already sent.')),
       grid,
-      field('Contact email for clients', email),
-      field('Note in the footer', contactNote),
-      field('Status', status),
+      field(t('Contact email for clients'), email),
+      field(t('Note in the footer'), contactNote),
+      field(t('Status'), status),
       error,
       submit
     );
     parts.push(form);
 
     const danger = make('div', 'section section--danger');
-    const remove = button('Delete payment page', 'btn btn--danger btn--sm', async () => {
+    const remove = button(t('Delete payment page'), 'btn btn--danger btn--sm', async () => {
       const ok = await confirmDialog({
-        title: `Delete “${project.name}”?`,
-        text: 'All its orders, payment methods and reports are deleted forever. The link stops working.',
-        confirm: 'Delete forever',
+        title: t('Delete “{name}”?', { name: project.name }),
+        text: t('All its orders, payment methods and reports are deleted forever. The link stops working.'),
+        confirm: t('Delete forever'),
         danger: true,
         typed: project.slug,
       });
       if (!ok) return;
-      busy(remove, true, 'Deleting…');
+      busy(remove, true, t('Deleting…'));
       try {
         await db.remove('projects', project.id);
         await loadProjects();
-        toast('Payment page deleted.');
+        toast(t('Payment page deleted.'));
         go('#/');
       } catch (err) {
         if (handleFatal(err)) return;
@@ -1539,7 +1539,7 @@
         busy(remove, false);
       }
     });
-    danger.append(make('p', 'section__title', 'Danger zone'), make('p', 'hint', 'Deletes the page with all its data.'), remove);
+    danger.append(make('p', 'section__title', t('Danger zone')), make('p', 'hint', t('Deletes the page with all its data.')), remove);
     parts.push(danger);
 
     form.addEventListener('submit', async (event) => {
@@ -1548,13 +1548,13 @@
       const pct = Number(percent.value);
       const mail = email.value.trim();
 
-      if (!name.value.trim()) return showError(error, 'Enter a name.');
-      if (!SLUG_RE.test(slug.value) || slug.value.includes('--')) return showError(error, 'Address: 3–32 characters, lowercase latin letters, digits and single dashes.');
-      if (!Number.isInteger(pct) || pct < 0 || pct > 100) return showError(error, 'Deposit must be a whole number from 0 to 100.');
-      if (mail && !EMAIL_RE.test(mail)) return showError(error, 'Contact email is not valid.');
+      if (!name.value.trim()) return showError(error, t('Enter a name.'));
+      if (!SLUG_RE.test(slug.value) || slug.value.includes('--')) return showError(error, t('Address: 3–32 characters, lowercase latin letters, digits and single dashes.'));
+      if (!Number.isInteger(pct) || pct < 0 || pct > 100) return showError(error, t('Deposit must be a whole number from 0 to 100.'));
+      if (mail && !EMAIL_RE.test(mail)) return showError(error, t('Contact email is not valid.'));
 
       if (slug.value !== project.slug) {
-        const ok = await confirmDialog({ title: 'Change the address?', text: `Old links (${publicUrl(project)}) will stop working.`, confirm: 'Change address' });
+        const ok = await confirmDialog({ title: t('Change the address?'), text: t('Old links ({url}) will stop working.', { url: publicUrl(project) }), confirm: t('Change address') });
         if (!ok) return;
       }
 
@@ -1572,7 +1572,7 @@
       try {
         const updated = await db.update('projects', project.id, patch);
         replaceProject(updated);
-        toast('Settings saved.');
+        toast(t('Settings saved.'));
         render();
       } catch (err) {
         if (handleFatal(err)) return;
@@ -1589,9 +1589,9 @@
   // =====================================================================
 
   async function adminView(board, alive, tab) {
-    const titles = { invites: 'Invites', users: 'Users', pages: 'All payment pages' };
+    const titles = { invites: t('Invites'), users: t('Users'), pages: t('All payment pages') };
     const view = make('div', 'view');
-    view.append(make('p', 'loading', 'Loading'));
+    view.append(make('p', 'loading', t('Loading')));
     board.replaceChildren(boardHead(titles[tab]), view);
 
     if (tab === 'invites') return invitesTab(view, alive);
@@ -1628,31 +1628,31 @@
 
     const form = make('form', 'form');
     const error = notice('', 'notice--error');
-    const email = input('', { type: 'email', maxLength: 200, placeholder: 'Optional: only this email can use it' });
-    const note = input('', { maxLength: 200, placeholder: 'Who is it for?' });
+    const email = input('', { type: 'email', maxLength: 200, placeholder: t('Optional: only this email can use it') });
+    const note = input('', { maxLength: 200, placeholder: t('Who is it for?') });
     const days = select(
       [
-        ['7', '7 days'],
-        ['14', '14 days'],
-        ['30', '30 days'],
-        ['90', '90 days'],
+        ['7', t('7 days')],
+        ['14', t('14 days')],
+        ['30', t('30 days')],
+        ['90', t('90 days')],
       ],
       '14'
     );
-    const submit = make('button', 'btn', 'Create invite');
+    const submit = make('button', 'btn', t('Create invite'));
     const result = make('div');
     submit.type = 'submit';
 
     const grid = make('div', 'grid2');
-    grid.append(field('Email', email), field('Valid for', days));
-    form.append(grid, field('Note', note), error, submit);
+    grid.append(field(t('Email'), email), field(t('Valid for'), days));
+    form.append(grid, field(t('Note'), note), error, submit);
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       error.hidden = true;
       const mail = email.value.trim().toLowerCase();
-      if (mail && !EMAIL_RE.test(mail)) return showError(error, 'Email is not valid.');
-      busy(submit, true, 'Creating…');
+      if (mail && !EMAIL_RE.test(mail)) return showError(error, t('Email is not valid.'));
+      busy(submit, true, t('Creating…'));
       try {
         const invite = await rpc('admin_create_invite', { p_email: mail || null, p_note: note.value.trim(), p_days: Number(days.value) });
         const url = `${window.location.origin}/int/?invite=${encodeURIComponent(invite.code)}`;
@@ -1662,13 +1662,15 @@
         const linkRow = make('div', 'detail__row');
         linkRow.append(make('div', 'detail__value', url), copyButton(url));
         box.append(
-          make('p', 'section__title', 'Invite created'),
-          make('p', 'hint', `Save it now: the code is shown only once. Valid until ${fmtDate(invite.expiresAt)}${invite.email ? ` for ${invite.email}` : ' for any email'}.`),
-          make('p', 'label', 'Code'),
+          make('p', 'section__title', t('Invite created')),
+          make('p', 'hint', invite.email
+            ? t('Save it now: the code is shown only once. Valid until {date} for {email}.', { date: fmtDate(invite.expiresAt), email: invite.email })
+            : t('Save it now: the code is shown only once. Valid until {date} for any email.', { date: fmtDate(invite.expiresAt) })),
+          make('p', 'label', t('Code')),
           codeRow,
-          make('p', 'label', 'Sign-up link'),
+          make('p', 'label', t('Sign-up link')),
           linkRow,
-          button('Done', 'btn btn--ghost btn--sm', render)
+          button(t('Done'), 'btn btn--ghost btn--sm', render)
         );
         result.replaceChildren(box);
         form.hidden = true;
@@ -1684,20 +1686,20 @@
       let status;
       if (invite.usedAt) {
         status = make('div');
-        status.append(statusPill('Used', 'paid'), make('div', 'hint mono', invite.usedEmail || ''));
+        status.append(statusPill(t('Used'), 'paid'), make('div', 'hint mono', invite.usedEmail || ''));
       }
-      else if (invite.revokedAt) status = statusPill('Revoked', 'muted');
-      else if (new Date(invite.expiresAt).getTime() < now) status = statusPill('Expired', 'muted');
-      else status = statusPill(`Active until ${fmtDate(invite.expiresAt).split(',')[0]}`, 'unpaid');
+      else if (invite.revokedAt) status = statusPill(t('Revoked'), 'muted');
+      else if (new Date(invite.expiresAt).getTime() < now) status = statusPill(t('Expired'), 'muted');
+      else status = statusPill(t('Active until {date}', { date: fmtDate(invite.expiresAt).split(',')[0] }), 'unpaid');
 
       let action = '';
       if (!invite.usedAt && !invite.revokedAt && new Date(invite.expiresAt).getTime() >= now) {
-        action = button('Revoke', 'btn btn--ghost btn--sm', async () => {
-          const ok = await confirmDialog({ title: 'Revoke this invite?', text: 'Nobody will be able to sign up with it.', confirm: 'Revoke', danger: true });
+        action = button(t('Revoke'), 'btn btn--ghost btn--sm', async () => {
+          const ok = await confirmDialog({ title: t('Revoke this invite?'), text: t('Nobody will be able to sign up with it.'), confirm: t('Revoke'), danger: true });
           if (!ok) return;
           try {
             await rpc('admin_revoke_invite', { p_id: invite.id });
-            toast('Invite revoked.');
+            toast(t('Invite revoked.'));
             render();
           } catch (err) {
             if (!handleFatal(err)) toast(errorText(err), true);
@@ -1706,11 +1708,11 @@
       }
 
       const code = make('span', 'mono', `FPI-…-${invite.hint}`);
-      return [code, invite.email || 'Any email', invite.note, fmtDate(invite.createdAt), status, action];
+      return [code, invite.email || t('Any email'), invite.note, fmtDate(invite.createdAt), status, action];
     });
 
-    const parts = [make('p', 'view__title', 'New invite'), form, result, make('p', 'view__title', 'All invites')];
-    parts.push(rows.length ? table(['Code', 'Email', 'Note', 'Created', 'Status', ''], rows) : notice('No invites yet.'));
+    const parts = [make('p', 'view__title', t('New invite')), form, result, make('p', 'view__title', t('All invites'))];
+    parts.push(rows.length ? table([t('Code'), t('Email'), t('Note'), t('Created'), t('Status'), ''], rows) : notice(t('No invites yet.')));
     view.replaceChildren(...parts);
   }
 
@@ -1721,27 +1723,27 @@
     const rows = users.map((user) => {
       let action = '';
       if (user.role !== 'admin') {
-        action = button(user.blocked ? 'Unblock' : 'Block', user.blocked ? 'btn btn--ghost btn--sm' : 'btn btn--danger btn--sm', async () => {
+        action = button(user.blocked ? t('Unblock') : t('Block'), user.blocked ? 'btn btn--ghost btn--sm' : 'btn btn--danger btn--sm', async () => {
           const ok = await confirmDialog(
             user.blocked
-              ? { title: `Unblock ${user.email}?`, text: 'Their payment pages work again.', confirm: 'Unblock' }
-              : { title: `Block ${user.email}?`, text: 'They cannot sign in to the panel, and all their payment pages go offline at once.', confirm: 'Block', danger: true }
+              ? { title: t('Unblock {email}?', { email: user.email }), text: t('Their payment pages work again.'), confirm: t('Unblock') }
+              : { title: t('Block {email}?', { email: user.email }), text: t('They cannot sign in to the panel, and all their payment pages go offline at once.'), confirm: t('Block'), danger: true }
           );
           if (!ok) return;
           try {
             await rpc('admin_set_blocked', { p_user: user.id, p_blocked: !user.blocked });
-            toast(user.blocked ? 'User unblocked.' : 'User blocked.');
+            toast(user.blocked ? t('User unblocked.') : t('User blocked.'));
             render();
           } catch (err) {
             if (!handleFatal(err)) toast(errorText(err), true);
           }
         });
       }
-      const status = user.blocked ? statusPill('Blocked', 'error') : statusPill('Active', 'paid');
-      return [user.email, user.role, user.projects, fmtDate(user.createdAt), status, action];
+      const status = user.blocked ? statusPill(t('Blocked'), 'error') : statusPill(t('Active'), 'paid');
+      return [user.email, user.role === 'admin' ? t('Admin') : t('Owner'), user.projects, fmtDate(user.createdAt), status, action];
     });
 
-    view.replaceChildren(rows.length ? table(['Email', 'Role', 'Pages', 'Joined', 'Status', ''], rows) : notice('No users yet.'));
+    view.replaceChildren(rows.length ? table([t('Email'), t('Role'), t('Pages'), t('Joined'), t('Status'), ''], rows) : notice(t('No users yet.')));
   }
 
   async function pagesTab(view, alive) {
@@ -1753,16 +1755,16 @@
       const nameCell = make('div');
       nameCell.append(make('div', '', page.name), externalLink(`/int/p/${page.slug}`, url, 'mono muted'));
       const suspended = page.status === 'suspended';
-      const action = button(suspended ? 'Restore' : 'Suspend', suspended ? 'btn btn--ghost btn--sm' : 'btn btn--danger btn--sm', async () => {
+      const action = button(suspended ? t('Restore') : t('Suspend'), suspended ? 'btn btn--ghost btn--sm' : 'btn btn--danger btn--sm', async () => {
         const ok = await confirmDialog(
           suspended
-            ? { title: `Restore “${page.name}”?`, text: 'The page goes back online.', confirm: 'Restore' }
-            : { title: `Suspend “${page.name}”?`, text: 'Clients cannot open the page. The owner cannot turn it back on.', confirm: 'Suspend', danger: true }
+            ? { title: t('Restore “{name}”?', { name: page.name }), text: t('The page goes back online.'), confirm: t('Restore') }
+            : { title: t('Suspend “{name}”?', { name: page.name }), text: t('Clients cannot open the page. The owner cannot turn it back on.'), confirm: t('Suspend'), danger: true }
         );
         if (!ok) return;
         try {
           await rpc('admin_set_project_status', { p_project: page.id, p_status: suspended ? 'active' : 'suspended' });
-          toast(suspended ? 'Page restored.' : 'Page suspended.');
+          toast(suspended ? t('Page restored.') : t('Page suspended.'));
           await loadProjects();
           render();
         } catch (err) {
@@ -1770,13 +1772,14 @@
         }
       });
       const statusKinds = { active: 'paid', paused: 'unpaid', suspended: 'error' };
-      const owner = page.ownerBlocked ? `${page.ownerEmail} (blocked)` : page.ownerEmail;
-      return [nameCell, owner, page.methods, page.orders, statusPill(page.status, statusKinds[page.status]), action];
+      const statusNames = { active: t('Active'), paused: t('Paused'), suspended: t('Suspended') };
+      const owner = page.ownerBlocked ? t('{email} (blocked)', { email: page.ownerEmail }) : page.ownerEmail;
+      return [nameCell, owner, page.methods, page.orders, statusPill(statusNames[page.status] || page.status, statusKinds[page.status]), action];
     });
 
     view.replaceChildren(
-      make('p', 'hint', 'Check new pages for scams: payment details that look like someone else’s brand, fake shops, etc. Suspending takes a page offline immediately.'),
-      rows.length ? table(['Page', 'Owner', 'Methods', 'Orders', 'Status', ''], rows) : notice('No payment pages yet.')
+      make('p', 'hint', t('Check new pages for scams: payment details that look like someone else’s brand, fake shops, etc. Suspending takes a page offline immediately.')),
+      rows.length ? table([t('Page'), t('Owner'), t('Methods'), t('Orders'), t('Status'), ''], rows) : notice(t('No payment pages yet.'))
     );
   }
 
@@ -1795,6 +1798,13 @@
     else logo.addEventListener('error', useBrandText, { once: true });
   }
 
+  const topRight = document.getElementById('top-right');
+  if (topRight) {
+    who.after(F.langSwitch());
+    const by = topRight.querySelector('.badge__by');
+    if (by) by.textContent = t('Created by');
+  }
+
   async function boot() {
     const problem = F.configProblem();
     if (problem) return renderFatal(problem);
@@ -1802,7 +1812,7 @@
     auth.load();
     const fromLink = auth.fromHash();
 
-    if (fromLink && fromLink.error) return renderAuth('login', { error: `The link did not work: ${fromLink.error}` });
+    if (fromLink && fromLink.error) return renderAuth('login', { error: t('The link did not work: {error}', { error: fromLink.error }) });
     if (fromLink && fromLink.type === 'recovery') return renderAuth('reset');
 
     if (!auth.session) {
@@ -1811,7 +1821,7 @@
     }
 
     try {
-      await enterApp(fromLink && fromLink.type === 'signup' ? 'Email confirmed. Welcome to FORMIS Pay Int.!' : '');
+      await enterApp(fromLink && fromLink.type === 'signup' ? t('Email confirmed. Welcome to FORMIS Pay Int.!') : '');
     } catch (err) {
       if (handleFatal(err)) return;
       renderAuth('login', { error: errorText(err) });

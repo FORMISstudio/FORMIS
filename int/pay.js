@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const { make, button, safeUrl, copyButton, countries, countryName, formatMoney, rpc, config } = window.FPI;
+  const { make, button, safeUrl, copyButton, countries, countryName, formatMoney, rpc, config, t, langSwitch } = window.FPI;
 
   const panel = document.getElementById('panel');
   const summary = document.getElementById('summary');
@@ -28,20 +28,20 @@
   class UserError extends Error {}
 
   const errorTexts = {
-    rate_limited: 'Too many attempts. Please wait a few minutes and try again.',
-    order: 'Order not found. Check the number and try again.',
-    project: 'This payment page is not available.',
-    paused: 'Payments on this page are paused. Please contact the seller.',
-    country: 'Payments from this country are not available. Please contact the seller.',
-    method: 'This payment method is no longer available. Please reload the page.',
-    phase: 'This order has nothing to pay right now. Please reload the page.',
-    pending: 'You have already sent several reports. Please wait until the seller checks them.',
-    items: 'Check the certificate codes and amounts.',
-    amount: 'The certificates do not cover the amount due.',
+    rate_limited: t('Too many attempts. Please wait a few minutes and try again.'),
+    order: t('Order not found. Check the number and try again.'),
+    project: t('This payment page is not available.'),
+    paused: t('Payments on this page are paused. Please contact the seller.'),
+    country: t('Payments from this country are not available. Please contact the seller.'),
+    method: t('This payment method is no longer available. Please reload the page.'),
+    phase: t('This order has nothing to pay right now. Please reload the page.'),
+    pending: t('You have already sent several reports. Please wait until the seller checks them.'),
+    items: t('Check the certificate codes and amounts.'),
+    amount: t('The certificates do not cover the amount due.'),
   };
 
   function fail(code, fallback) {
-    return new UserError(errorTexts[code] || fallback || 'Something went wrong. Please try again later.');
+    return new UserError(errorTexts[code] || fallback || t('Something went wrong. Please try again later.'));
   }
 
   function friendly(error, fallback) {
@@ -78,28 +78,28 @@
 
   function renderChrome() {
     const project = state.project;
-    brand.textContent = project ? project.name : 'Payment';
-    document.title = project ? `${project.name} — Payment` : 'Payment — FORMIS Pay';
+    brand.textContent = project ? project.name : t('Payment');
+    document.title = project ? t('{name} — Payment', { name: project.name }) : t('Payment — FORMIS Pay');
 
     const parts = [];
     const line = make('p', 'foot__line');
 
     if (project) {
-      line.append(`This payment page belongs to ${project.name}. FORMIS does not receive or hold payments.`);
+      line.append(t('This payment page belongs to {name}. FORMIS does not receive or hold payments.', { name: project.name }));
       if (project.contactEmail) {
         const mail = make('a', '', project.contactEmail);
         mail.href = `mailto:${project.contactEmail}`;
-        line.append(' Questions: ', mail);
+        line.append(` ${t('Questions:')} `, mail);
       }
       parts.push(line);
       if (project.contactNote) parts.push(make('p', 'foot__line', project.contactNote));
     } else {
-      line.append('FORMIS Pay shows payment instructions for your order.');
+      line.append(t('FORMIS Pay shows payment instructions for your order.'));
       parts.push(line);
     }
 
     const abuse = make('p', 'foot__line foot__abuse');
-    const report = make('a', '', 'Report this page');
+    const report = make('a', '', t('Report this page'));
     const subject = `FORMIS Pay Int. abuse report: ${slug || 'unknown page'}`;
     report.href = `mailto:${config.abuseEmail || 'formisworkk@gmail.com'}?subject=${encodeURIComponent(subject)}`;
     abuse.append(report);
@@ -122,19 +122,19 @@
   function statusLabel(plan) {
     switch (plan.phase) {
       case 'paid':
-        return ['Paid', true];
+        return [t('Paid'), true];
       case 'cancelled':
-        return ['Cancelled', false];
+        return [t('Cancelled'), false];
       case 'unpriced':
-        return ['Price not set yet', false];
+        return [t('Price not set yet'), false];
       case 'wait':
-        return ['Deposit paid', true];
+        return [t('Deposit paid'), true];
       case 'final':
-        return ['Awaiting final payment', false];
+        return [t('Awaiting final payment'), false];
       case 'full':
-        return ['Awaiting payment', false];
+        return [t('Awaiting payment'), false];
       default:
-        return ['Awaiting deposit', false];
+        return [t('Awaiting deposit'), false];
     }
   }
 
@@ -149,16 +149,16 @@
     const [label, done] = statusLabel(plan);
     const status = make('span', `status ${done ? 'status--paid' : 'status--unpaid'}`, label);
 
-    list.append(summaryRow('Order', state.id), summaryRow('Client', state.order.client || '—'));
+    list.append(summaryRow(t('Order'), state.id), summaryRow(t('Client'), state.order.client || '—'));
 
     if (plan.total !== null && plan.total !== undefined) {
-      list.append(summaryRow('Total', money(plan.total), 'summary__amount'));
+      list.append(summaryRow(t('Total'), money(plan.total), 'summary__amount'));
       if (plan.percent < 100) {
-        list.append(summaryRow(`Deposit (${plan.percent}%)`, money(plan.deposit)), summaryRow('Remaining', money(plan.remaining)));
+        list.append(summaryRow(t('Deposit ({percent}%)', { percent: plan.percent }), money(plan.deposit)), summaryRow(t('Remaining'), money(plan.remaining)));
       }
     }
 
-    list.append(summaryRow('Status', status));
+    list.append(summaryRow(t('Status'), status));
     summary.replaceChildren(list);
   }
 
@@ -167,10 +167,10 @@
   function renderOrderStep(errorText = '') {
     const form = make('form', 'panel__body');
     const field = make('div', 'field');
-    const label = make('label', 'label', 'Order number');
+    const label = make('label', 'label', t('Order number'));
     const input = make('input', 'input');
     const error = noticeNode(errorText, 'notice--error');
-    const submit = make('button', 'btn', 'Continue');
+    const submit = make('button', 'btn', t('Continue'));
 
     input.id = 'order-input';
     label.htmlFor = input.id;
@@ -184,36 +184,36 @@
     submit.type = 'submit';
 
     field.append(label, input);
-    form.append(make('p', 'hint', `Enter the order number you received from ${state.project.name}.`), field, error, submit);
+    form.append(make('p', 'hint', t('Enter the order number you received from {name}.', { name: state.project.name })), field, error, submit);
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const id = input.value.trim().toUpperCase();
 
       if (!/^[A-Z0-9][A-Z0-9-]{2,23}$/.test(id)) {
-        error.textContent = 'Enter a valid order number (letters, digits and dashes).';
+        error.textContent = t('Enter a valid order number (letters, digits and dashes).');
         error.hidden = false;
         return;
       }
 
       error.hidden = true;
       submit.disabled = true;
-      submit.textContent = 'Checking…';
+      submit.textContent = t('Checking…');
 
       try {
         await loadOrder(id);
       } catch (err) {
-        error.textContent = friendly(err, 'Could not load the order. Please try again later.');
+        error.textContent = friendly(err, t('Could not load the order. Please try again later.'));
         error.hidden = false;
         submit.disabled = false;
-        submit.textContent = 'Continue';
+        submit.textContent = t('Continue');
       }
     });
 
     state.order = null;
     state.plan = null;
     renderSummary();
-    showPanel(1, 'Step 1 of 4', 'Enter your order number', form);
+    showPanel(1, t('Step 1 of 4'), t('Enter your order number'), form);
     input.focus({ preventScroll: true });
   }
 
@@ -252,14 +252,14 @@
     const list = make('div', 'countries');
     const error = noticeNode(errorText, 'notice--error');
     const actions = make('div', 'actions');
-    const next = button('Continue');
-    const back = button('Change order', 'btn btn--ghost', () => renderOrderStep());
+    const next = button(t('Continue'));
+    const back = button(t('Change order'), 'btn btn--ghost', () => renderOrderStep());
     const available = projectCountries();
 
     search.type = 'search';
-    search.placeholder = 'Search country';
+    search.placeholder = t('Search country');
     search.autocomplete = 'off';
-    search.setAttribute('aria-label', 'Search country');
+    search.setAttribute('aria-label', t('Search country'));
     next.disabled = !state.country;
 
     function draw() {
@@ -280,7 +280,7 @@
         })
       );
 
-      if (!found.length) list.replaceChildren(make('p', 'notice', available.length ? 'No countries found.' : 'No countries are set up yet. Please contact the seller.'));
+      if (!found.length) list.replaceChildren(make('p', 'notice', available.length ? t('No countries found.') : t('No countries are set up yet. Please contact the seller.')));
     }
 
     search.addEventListener('input', draw);
@@ -288,18 +288,18 @@
     next.addEventListener('click', async () => {
       error.hidden = true;
       next.disabled = true;
-      next.textContent = 'Loading…';
+      next.textContent = t('Loading…');
       try {
         await loadMethods();
       } catch (err) {
-        renderCountryStep(friendly(err, 'Could not load payment methods. Please try again later.'));
+        renderCountryStep(friendly(err, t('Could not load payment methods. Please try again later.')));
       }
     });
 
     actions.append(next, back);
     if (available.length > 8) body.append(search);
     body.append(list, error, actions);
-    showPanel(2, 'Step 2 of 4', 'Where are you paying from?', body);
+    showPanel(2, t('Step 2 of 4'), t('Where are you paying from?'), body);
     draw();
   }
 
@@ -307,7 +307,7 @@
     const code = state.country ? state.country.code : '';
     const data = await rpc('pay_methods', { p_slug: slug, p_number: state.id, p_country: code }, { anon: true });
 
-    if (!data || !data.found) throw fail(data && data.error, 'Order not found. Please start again.');
+    if (!data || !data.found) throw fail(data && data.error, t('Order not found. Please start again.'));
     if (data.error) throw fail(data.error);
     if (auto && !data.country) return false;
 
@@ -322,7 +322,7 @@
 
     if (!Array.isArray(data.methods) || !data.methods.length) {
       if (auto) return false;
-      throw new UserError('No payment method is set up for this country yet. Please contact the seller.');
+      throw new UserError(t('No payment method is set up for this country yet. Please contact the seller.'));
     }
 
     state.country = { code: data.country, name: countryName(data.country) };
@@ -401,8 +401,8 @@
     const rows = make('div', 'certs');
     const total = make('p', 'hint');
     const error = noticeNode('', 'notice--error');
-    const add = button('Add another certificate', 'btn btn--ghost');
-    const submit = make('button', 'btn', 'Send certificates');
+    const add = button(t('Add another certificate'), 'btn btn--ghost');
+    const submit = make('button', 'btn', t('Send certificates'));
     submit.type = 'submit';
 
     function entries() {
@@ -415,7 +415,7 @@
     function update() {
       const items = entries();
       const sum = Math.round(items.reduce((value, item) => value + item.amount, 0) * 100) / 100;
-      total.textContent = `Entered: ${money(sum)} of ${money(plan.due)}`;
+      total.textContent = t('Entered: {sum} of {due}', { sum: money(sum), due: money(plan.due) });
       submit.disabled = sum < plan.due || items.some((item) => !item.code || item.amount <= 0);
       add.disabled = rows.children.length >= 10;
     }
@@ -427,16 +427,16 @@
       const amount = make('input', 'input certs__amount');
       const remove = button('×', 'certs__remove');
 
-      code.placeholder = 'Certificate code';
+      code.placeholder = t('Certificate code');
       code.maxLength = 200;
       code.autocomplete = 'off';
       code.spellcheck = false;
-      code.setAttribute('aria-label', 'Certificate code');
+      code.setAttribute('aria-label', t('Certificate code'));
       amount.placeholder = plan.currency;
       amount.inputMode = 'decimal';
       amount.maxLength = 12;
-      amount.setAttribute('aria-label', 'Certificate amount');
-      remove.setAttribute('aria-label', 'Remove certificate');
+      amount.setAttribute('aria-label', t('Certificate amount'));
+      remove.setAttribute('aria-label', t('Remove certificate'));
 
       remove.addEventListener('click', () => {
         if (rows.children.length > 1) row.remove();
@@ -450,21 +450,21 @@
     }
 
     add.addEventListener('click', addRow);
-    form.append(make('p', 'label', 'Certificates (code and amount)'), rows, total, add, error, submit);
+    form.append(make('p', 'label', t('Certificates (code and amount)')), rows, total, add, error, submit);
     addRow();
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       error.hidden = true;
       submit.disabled = true;
-      submit.textContent = 'Sending…';
+      submit.textContent = t('Sending…');
       try {
         await sendReport(entries());
         renderDone('cert');
       } catch (err) {
-        error.textContent = friendly(err, 'Could not send the certificates. Please try again later.');
+        error.textContent = friendly(err, t('Could not send the certificates. Please try again later.'));
         error.hidden = false;
-        submit.textContent = 'Send certificates';
+        submit.textContent = t('Send certificates');
         update();
       }
     });
@@ -475,21 +475,21 @@
   function createPaidButton() {
     const wrap = make('div', 'field');
     const error = noticeNode('', 'notice--error');
-    const paid = button('I have paid');
+    const paid = button(t('I have paid'));
     wrap.append(paid, error);
 
     paid.addEventListener('click', async () => {
       error.hidden = true;
       paid.disabled = true;
-      paid.textContent = 'Sending…';
+      paid.textContent = t('Sending…');
       try {
         await sendReport([]);
         renderDone('reported');
       } catch (err) {
-        error.textContent = friendly(err, 'Could not send. Please try again later.');
+        error.textContent = friendly(err, t('Could not send. Please try again later.'));
         error.hidden = false;
         paid.disabled = false;
-        paid.textContent = 'I have paid';
+        paid.textContent = t('I have paid');
       }
     });
 
@@ -517,29 +517,29 @@
       body.append(tabs);
     }
 
-    const dueLabel = plan.phase === 'deposit' ? `Deposit to pay (${plan.percent}%)` : plan.phase === 'final' ? 'Remaining balance to pay' : 'Amount to pay';
-    body.append(detailBlock(dueLabel, money(plan.due)), detailBlock('Payment reference (order number)', state.id));
+    const dueLabel = plan.phase === 'deposit' ? t('Deposit to pay ({percent}%)', { percent: plan.percent }) : plan.phase === 'final' ? t('Remaining balance to pay') : t('Amount to pay');
+    body.append(detailBlock(dueLabel, money(plan.due)), detailBlock(t('Payment reference (order number)'), state.id));
 
     if (url) {
-      const link = make('a', 'btn', method.kind === 'cert' ? 'Open gift card shop' : 'Open payment page');
+      const link = make('a', 'btn', method.kind === 'cert' ? t('Open gift card shop') : t('Open payment page'));
       link.href = url.href;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       body.append(link);
     } else if (method.details) {
-      body.append(detailBlock(method.kind === 'card' ? 'Card number / account' : 'Payment details', method.details));
+      body.append(detailBlock(method.kind === 'card' ? t('Card number / account') : t('Payment details'), method.details));
     }
 
     if (method.steps) body.append(renderSteps(method.steps));
     if (method.note) body.append(noticeNode(fill(method.note)));
-    if (plan.phase === 'deposit') body.append(noticeNode('The deposit confirms your order. The remaining amount is paid when the work is done.'));
+    if (plan.phase === 'deposit') body.append(noticeNode(t('The deposit confirms your order. The remaining amount is paid when the work is done.')));
 
     body.append(method.kind === 'cert' ? createCertForm() : createPaidButton());
 
-    if (projectCountries().length > 1) body.append(button('Change country', 'btn btn--ghost', () => renderCountryStep()));
+    if (projectCountries().length > 1) body.append(button(t('Change country'), 'btn btn--ghost', () => renderCountryStep()));
 
-    const phaseName = plan.phase === 'deposit' ? 'Deposit' : plan.phase === 'final' ? 'Final payment' : 'Payment';
-    showPanel(3, `Step 3 of 4 · ${phaseName}`, method.title || 'Payment', body);
+    const phaseName = plan.phase === 'deposit' ? t('Deposit') : plan.phase === 'final' ? t('Final payment') : t('Payment');
+    showPanel(3, `${t('Step 3 of 4')} · ${phaseName}`, method.title || t('Payment'), body);
     rememberChoice();
   }
 
@@ -548,17 +548,17 @@
   function renderDone(kind) {
     const final = state.plan && ['final', 'full'].includes(state.plan.phase);
     const texts = {
-      paid: ['This order is paid', 'Thank you! Nothing else is needed for this order.'],
-      wait: ['Deposit received', 'Thank you! Your order is in progress. The remaining payment opens here when the order is done.'],
-      cancelled: ['Order cancelled', 'This order was cancelled. Please contact the seller if you think this is a mistake.'],
-      unpriced: ['Price not set yet', 'The seller has not set the price for this order yet. Please check back later or contact the seller.'],
-      reported: ['Payment reported', final ? 'Thank you! The seller will check the payment and confirm it.' : 'Thank you! The seller will check the deposit. Work starts after it is confirmed.'],
-      cert: ['Certificates sent', 'Thank you! The seller will check your certificates and confirm the payment.'],
+      paid: [t('This order is paid'), t('Thank you! Nothing else is needed for this order.')],
+      wait: [t('Deposit received'), t('Thank you! Your order is in progress. The remaining payment opens here when the order is done.')],
+      cancelled: [t('Order cancelled'), t('This order was cancelled. Please contact the seller if you think this is a mistake.')],
+      unpriced: [t('Price not set yet'), t('The seller has not set the price for this order yet. Please check back later or contact the seller.')],
+      reported: [t('Payment reported'), final ? t('Thank you! The seller will check the payment and confirm it.') : t('Thank you! The seller will check the deposit. Work starts after it is confirmed.')],
+      cert: [t('Certificates sent'), t('Thank you! The seller will check your certificates and confirm the payment.')],
     };
     const [title, text] = texts[kind] || texts.reported;
     const body = make('div', 'panel__body');
     const actions = make('div', 'actions');
-    const again = button('Check another order', 'btn btn--ghost', () => {
+    const again = button(t('Check another order'), 'btn btn--ghost', () => {
       state.id = '';
       renderOrderStep();
     });
@@ -566,7 +566,7 @@
 
     actions.append(again);
     body.append(noticeNode(text, noticeKind), actions);
-    showPanel(4, 'Step 4 of 4', title, body);
+    showPanel(4, t('Step 4 of 4'), title, body);
   }
 
   // ---------- Start ----------
@@ -577,32 +577,50 @@
     showPanel(1, 'FORMIS Pay', title, body);
   }
 
+  // Static texts from the HTML and the language switch.
+  function translateStatic() {
+    document.querySelectorAll('#steps b').forEach((node) => {
+      node.textContent = t(node.textContent);
+    });
+    const by = document.querySelector('.badge__by');
+    if (by) by.textContent = t('Powered by');
+    const loading = panel.querySelector('.label');
+    if (loading) loading.textContent = t('Loading');
+    const badge = document.querySelector('.top .badge');
+    if (badge) {
+      const right = make('div', 'top__right');
+      badge.replaceWith(right);
+      right.append(langSwitch(), badge);
+    }
+  }
+
   async function start() {
+    translateStatic();
     renderChrome();
 
     const problem = window.FPI.configProblem();
-    if (problem) return renderBlocked('Not configured', problem);
-    if (!/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(slug)) return renderBlocked('Page not found', 'This payment page does not exist. Check the link you received.');
+    if (problem) return renderBlocked(t('Not configured'), problem);
+    if (!/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(slug)) return renderBlocked(t('Page not found'), t('This payment page does not exist. Check the link you received.'));
 
     let project;
     try {
       project = await rpc('pay_project', { p_slug: slug }, { anon: true });
     } catch (err) {
-      return renderBlocked('Unavailable', friendly(err, 'Could not load this payment page. Please try again later.'));
+      return renderBlocked(t('Unavailable'), friendly(err, t('Could not load this payment page. Please try again later.')));
     }
 
-    if (!project || project.error) return renderBlocked('Unavailable', errorTexts[project && project.error] || 'Could not load this payment page.');
-    if (!project.found) return renderBlocked('Page not found', 'This payment page does not exist or was disabled. Check the link you received.');
+    if (!project || project.error) return renderBlocked(t('Unavailable'), errorTexts[project && project.error] || t('Could not load this payment page.'));
+    if (!project.found) return renderBlocked(t('Page not found'), t('This payment page does not exist or was disabled. Check the link you received.'));
 
     state.project = project;
     renderChrome();
 
-    if (project.paused) return renderBlocked('Payments paused', errorTexts.paused);
+    if (project.paused) return renderBlocked(t('Payments paused'), errorTexts.paused);
 
     const linked = new URLSearchParams(window.location.search).get('order');
     if (linked) {
       state.id = linked.trim().toUpperCase().slice(0, 24);
-      loadOrder(state.id).catch((err) => renderOrderStep(friendly(err, 'Could not load the order. Please try again later.')));
+      loadOrder(state.id).catch((err) => renderOrderStep(friendly(err, t('Could not load the order. Please try again later.'))));
     } else {
       renderOrderStep();
     }
