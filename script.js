@@ -1,58 +1,14 @@
-const tiles = document.querySelectorAll('.tile');
-const navItems = document.querySelectorAll('.nav__item');
-const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const maxTilt = 4;
-const config = {
-  sheets: {
-    pricing: '1kp7bSXEfGT-DuPdD8g8U8N_P9Sn95YkCH5HTYPV03Z4',
-    reviews: '11L3pRFrOdZsefk7LNERb96tr4-uMbkK149www4NbpwA',
-    works: '1PIGR6IhORhHIA7xJDAPFZv8IKL6ys94xYM1reEirn9g',
-    guides: '1CqmaXEMdm8mryOhGViVcjk4DUFRIC-GZLaeZw9gxOnk'
-  },
-  orderEndpoint: 'https://script.google.com/macros/s/AKfycbwT317xHa5NF9fqSABOFfmMmb1ofQPxHUdxTRcMofQySKvo42D85aOHg_hC_CGdmFcamQ/exec',
-  assistantEndpoint: 'https://formisai.formisworkk.workers.dev/',
-  filesEndpoint: 'https://files.formis.space'
-};
+'use strict';
 
-tiles.forEach((tile) => { 
-  tile.addEventListener('pointermove', (event) => {
-    const rect = tile.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    const y = event.clientY - rect.top;
-
-    tile.style.setProperty('--x', `${x}px`);
-    tile.style.setProperty('--y', `${y}px`);
-
-    if (reducedMotion || event.pointerType !== 'mouse') return;
-
-    const offsetX = (x / rect.width - 0.5) * 2;
-    const offsetY = (y / rect.height - 0.5) * 2;
-
-    tile.style.setProperty('--ry', `${offsetX * maxTilt}deg`);
-    tile.style.setProperty('--rx', `${-offsetY * maxTilt}deg`);
-  });
-
-  tile.addEventListener('pointerleave', () => {
-    tile.style.setProperty('--rx', '0deg');
-    tile.style.setProperty('--ry', '0deg');
-  });
-});
-
-navItems.forEach((item) => {
-  const tile = document.querySelector(`[data-tile="${item.dataset.target}"]`);
-
-  item.addEventListener('mouseenter', () => tile.classList.add('is-linked'));
-  item.addEventListener('mouseleave', () => tile.classList.remove('is-linked'));
-  item.addEventListener('focus', () => tile.classList.add('is-linked'));
-  item.addEventListener('blur', () => tile.classList.remove('is-linked'));
-});
+const { config, get, post, maskClient } = window.FormisStudio;
 
 const modal = document.getElementById('modal');
 const modalTitle = document.getElementById('modal-title');
 const modalBody = document.getElementById('modal-body');
 const sheetCache = {};
-let activeSection = null;
+const params = new URLSearchParams(location.search);
 let pendingOrder = '';
+let pendingTemplate = '';
 
 const siteTypes = ['Bio site', 'Other site'];
 const messengers = ['Telegram', 'WhatsApp', 'Viber', 'Instagram', 'Other'];
@@ -133,10 +89,10 @@ async function loadSheet(name) {
   if (sheetCache[name]) return sheetCache[name];
 
   const url = `https://docs.google.com/spreadsheets/d/${config.sheets[name]}/gviz/tq?tqx=out:csv`;
-  const response = await fetch(url);
+  const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error('Sheet request failed');
 
-  const [headers, ...rows] = parseCsv(await response.text());
+  const [headers = [], ...rows] = parseCsv(await response.text());
   const keys = headers.map((header) => header.trim().toLowerCase());
 
   sheetCache[name] = rows
@@ -147,6 +103,7 @@ async function loadSheet(name) {
 }
 
 function safeUrl(value) {
+  if (!value || !value.trim()) return null;
   try {
     const url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
     return ['http:', 'https:'].includes(url.protocol) ? url : null;
@@ -229,22 +186,30 @@ async function renderWork() {
   }, 'Our work will appear here soon.');
 }
 
-async function renderGuides() {
+async function renderGuides(slug) {
   const records = await loadSheet('guides');
+  if (slug) {
+    const item = records.find(({ title }) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') === slug);
+    if (item) return createGuide(item);
+  }
 
   return createCards(records, (item) => {
     const card = createElement('button', 'card card--button');
     card.type = 'button';
     card.append(
       createElement('h3', 'card__title', item.title),
-      createElement('p', 'card__link', 'Read instruction')
+      createElement('p', 'card__link', 'Read guide')
     );
-    card.addEventListener('click', () => showGuide(item));
+    card.addEventListener('click', () => {
+      modalBody.replaceChildren(createGuide(item));
+      modalBody.scrollTop = 0;
+      modalBody.querySelector('.guide__back').focus({ preventScroll: true });
+    });
     return card;
   }, 'Instructions will appear here soon.');
 }
 
-function showGuide(item) {
+function createGuide(item) {
   const article = createElement('article', 'guide');
   const back = createElement('button', 'guide__back', '← All instructions');
   const text = createElement('div', 'modal__text');
@@ -255,30 +220,40 @@ function showGuide(item) {
   item.text.split(/\n+/).forEach((line) => text.append(createElement('p', '', line)));
   article.append(back, createElement('h3', 'guide__title', item.title), text);
 
-  modalBody.replaceChildren(article);
-  modalBody.scrollTop = 0;
+  return article;
 }
 
-function createChoice(options, onChange) {
+function createChoice(options, onChange = () => {}) {
   const group = createElement('div', 'choice');
   let value = '';
 
   group.setAttribute('role', 'radiogroup');
 
-  options.forEach((option) => {
+  options.forEach((option, index) => {
+
     const button = createElement('button', 'choice__item', option);
     button.type = 'button';
     button.setAttribute('role', 'radio');
+    button.tabIndex = index ? -1 : 0;
     button.setAttribute('aria-checked', 'false');
 
     button.addEventListener('click', () => {
       value = option;
       group.querySelectorAll('.choice__item').forEach((item) => {
+        item.tabIndex = item === button ? 0 : -1;
         item.setAttribute('aria-checked', String(item === button));
       });
       onChange(option);
     });
 
+    button.addEventListener('keydown', (event) => {
+      const direction = { ArrowUp: -1, ArrowLeft: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+      if (!direction) return;
+      event.preventDefault();
+      const next = group.children[(index + direction + options.length) % options.length];
+      next.focus();
+      next.click();
+    });
     group.append(button);
   });
 
@@ -303,37 +278,41 @@ function createInput(tag, placeholder, label, maxLength) {
 }
 
 function createField(label, control) {
-  const field = createElement('div', 'field');
+  const choice = control.getAttribute('role') === 'radiogroup';
+  const field = createElement(choice ? 'div' : 'label', 'field');
+  if (choice) control.setAttribute('aria-label', label);
   field.append(createElement('span', 'field__label', label), control);
   return field;
 }
 
 function createSuccess(messenger, code) {
   const success = createElement('div', 'success');
-  const pay = createElement('a', 'form__submit', 'Pay deposit');
+  const pay = createElement('a', 'button form__submit', 'Pay deposit');
+  const number = createElement('div', 'order-number');
+  const copy = createElement('button', 'copy-number', 'Copy');
+  copy.type = 'button';
+  copy.setAttribute('aria-live', 'polite');
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(String(code));
+      copy.textContent = 'Copied';
+    } catch {
+      copy.textContent = 'Select the number to copy';
+    }
+  });
+  number.append(createElement('span', 'card__price', `Order number: ${code}`), copy);
 
   pay.href = `/pay/?order=${encodeURIComponent(code)}`;
 
   success.append(
     createElement('h3', 'card__title', 'Request sent'),
-    createElement('p', 'card__price', `Order number: ${code}`),
+    number,
     createElement('p', 'card__text', 'Work starts after a deposit of 40% of the total (50% for Russia). The deposit is non-refundable. Orders without a deposit are cancelled after 5 days.'),
     pay,
     createElement('p', 'card__text', `Save this number, you will need it to pay and check your order. We will contact you in ${messenger} once we review your request. It may take a little time, but we always reply.`)
   );
 
   return success;
-}
-
-async function sendOrder(data) {
-  const response = await fetch(config.orderEndpoint, {
-    method: 'POST',
-    body: JSON.stringify(data)
-  });
-  const result = await response.json();
-
-  if (!result.ok) throw new Error('Order request failed');
-  return result;
 }
 
 function createMore(fields) {
@@ -383,17 +362,23 @@ function renderOrder() {
   const form = createElement('form', 'form');
   form.noValidate = true;
 
-  const siteType = createChoice(siteTypes, () => {});
+  const siteType = createChoice(siteTypes);
   const username = createInput('input', 'Choose a messenger first', 'Username', 64);
   const messenger = createChoice(messengers, (value) => {
     username.placeholder = usernameHints[value];
   });
+  messenger.node.classList.add('choice--messenger');
   const description = createInput('textarea', 'What should the website be about?', 'Website description', 1500);
+  if (pendingTemplate) {
+    description.value = `Template: ${pendingTemplate}\n`;
+    pendingTemplate = '';
+  }
   const note = createInput('textarea', 'Anything else we should know (optional)', 'Note', 800);
   const deadline = createInput('input', 'Desired deadline (optional)', 'Deadline', 64);
   const example = createInput('input', 'Link to a site you like (optional)', 'Example', 200);
   const promo = createInput('input', 'Promo code (optional)', 'Promo code', 32);
   const more = createMore([
+    createField('Note', note),
     createField('Deadline', deadline),
     createField('Example', example),
     createField('Promo code', promo)
@@ -401,7 +386,7 @@ function renderOrder() {
   const consent = createConsent();
   const trap = createElement('input', 'form__trap');
   const error = createElement('p', 'form__error');
-  const submit = createElement('button', 'form__submit', 'Send request');
+  const submit = createElement('button', 'button form__submit', 'Send request');
   const hint = createElement('p', 'form__hint', 'After you send the form, we will contact you in the messenger you chose. Work starts after a deposit of 40% (50% for Russia). The deposit is non-refundable.');
 
   trap.type = 'text';
@@ -416,7 +401,6 @@ function renderOrder() {
     createField('Messenger', messenger.node),
     createField('Your username', username),
     createField('Description', description),
-    createField('Note', note),
     more,
     consent.node,
     trap,
@@ -427,6 +411,7 @@ function renderOrder() {
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (submit.disabled) return;
 
     const data = {
       siteType: siteType.value,
@@ -455,7 +440,7 @@ function renderOrder() {
     submit.textContent = 'Sending…';
 
     try {
-      const { code, promo: promoStatus, discount } = await sendOrder(data);
+      const { code, promo: promoStatus, discount } = await post(data);
       const view = createSuccess(data.messenger, code);
 
       if (promoStatus === 'applied') {
@@ -466,7 +451,9 @@ function renderOrder() {
         view.append(createElement('p', 'form__error', 'Promo code not found. The order was created at full price.'));
       }
 
+      if (!form.isConnected) return;
       modalBody.replaceChildren(view);
+      modalBody.scrollTop = 0;
     } catch {
       error.textContent = 'Could not send the form. Check your connection and try again.';
       submit.disabled = false;
@@ -477,17 +464,8 @@ function renderOrder() {
   return form;
 }
 
-async function findOrder(id) {
-  const response = await fetch(`${config.orderEndpoint}?order=${encodeURIComponent(id)}`);
-  if (!response.ok) throw new Error('Order request failed');
-  return response.json();
-}
-
-function isPaymentLink(payment) {
-  return /^https?:\/\//i.test(payment);
-}
-
-function createStatus(paid, depositPaid) {
+function createStatus({ paid, depositPaid }, cancelled) {
+  if (cancelled) return createElement('span', 'status status--unpaid', 'Cancelled');
   const label = paid ? 'Paid' : depositPaid ? 'Deposit paid' : 'Awaiting deposit';
   return createElement('span', `status ${paid || depositPaid ? 'status--paid' : 'status--unpaid'}`, label);
 }
@@ -504,170 +482,27 @@ function createReceiptRow(label, value) {
   return row;
 }
 
-function createPayAction(order) {
-  const url = isPaymentLink(order.payment) ? safeUrl(order.payment) : null;
-
-  if (url) {
-    const link = createElement('a', 'form__submit', 'Go to payment');
-    link.href = url.href;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    return link;
-  }
-
-  const button = createElement('button', 'form__submit', 'Copy card number');
-  button.type = 'button';
-
-  button.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(order.payment);
-      button.textContent = 'Card number copied';
-    } catch {
-      button.textContent = 'Copy failed, select the number manually';
-    }
-
-    setTimeout(() => {
-      button.textContent = 'Copy card number';
-    }, 2000);
-  });
-
-  return button;
-}
-
-async function sendPaid(id) {
-  const response = await fetch(config.orderEndpoint, {
-    method: 'POST',
-    body: JSON.stringify({ action: 'paid', order: id })
-  });
-  const result = await response.json();
-
-  if (!result.ok) throw new Error('Paid request failed');
-}
-
-function createPaidButton(id) {
-  const button = createElement('button', 'form__submit form__submit--ghost', 'I have paid');
-  button.type = 'button';
-
-  button.addEventListener('click', async () => {
-    button.disabled = true;
-
-    try {
-      await sendPaid(id);
-      button.textContent = 'Thank you! We will check the payment soon.';
-    } catch {
-      button.textContent = 'Could not send. Try again later.';
-      button.disabled = false;
-    }
-  });
-
-  return button;
-}
-
-async function sendCert(id, code) {
-  const response = await fetch(config.orderEndpoint, {
-    method: 'POST',
-    body: JSON.stringify({ action: 'cert', order: id, code })
-  });
-  const result = await response.json();
-
-  if (!result.ok) throw new Error('Certificate request failed');
-}
-
-function createCertNote() {
-  return createElement('p', 'modal__note', 'Thank you! We received your certificate and will check it soon.');
-}
-
-function createCertForm(id) {
-  const form = createElement('form', 'form');
-  const input = createInput('input', 'Certificate code', 'Certificate code', 200);
-  const error = createElement('p', 'form__error');
-  const submit = createElement('button', 'form__submit', 'Send certificate');
-
-  form.noValidate = true;
-  submit.type = 'submit';
-  error.setAttribute('role', 'alert');
-  form.append(input, error, submit);
-
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-
-    const code = input.value.trim();
-
-    if (!code) {
-      error.textContent = 'Enter the certificate code.';
-      return;
-    }
-
-    error.textContent = '';
-    submit.disabled = true;
-    submit.textContent = 'Sending…';
-
-    try {
-      await sendCert(id, code);
-      form.replaceWith(createCertNote());
-    } catch {
-      error.textContent = 'Could not send. Try again later.';
-      submit.disabled = false;
-      submit.textContent = 'Send certificate';
-    }
-  });
-
-  return form;
-}
-
-function createPaymentRow(order, method) {
-  if (method === 'card') {
-    return isPaymentLink(order.payment) ? null : createReceiptRow('Card number', order.payment);
-  }
-
-  if (method === 'cert') {
-    const url = safeUrl(order.payment);
-    return createReceiptRow('Certificate shop', url ? url.hostname.replace(/^www\./, '') : order.payment);
-  }
-
-  return createReceiptRow('Data', 'Waiting');
-}
-
-function createPaymentActions(order, method, id) {
-  if (method === 'card') return [createPayAction(order), createPaidButton(id)];
-
-  if (method === 'cert') {
-    const actions = [];
-    const url = isPaymentLink(order.payment) ? safeUrl(order.payment) : null;
-
-    if (url) {
-      const link = createElement('a', 'form__submit form__submit--ghost', 'Get a certificate');
-      link.href = url.href;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      actions.push(link);
-    }
-
-    actions.push(order.certSent ? createCertNote() : createCertForm(id));
-    return actions;
-  }
-
-  return [createElement('p', 'modal__note', 'Payment details will appear here after we confirm your project in the messenger.')];
-}
-
 function createOrderView(order, id) {
   const view = createElement('div', 'receipt');
   const list = createElement('dl', 'receipt__list');
+  const cancelled = !order.paid && /^cancelled$/i.test(order.stage);
 
   list.append(
-    createReceiptRow('Client', order.username),
+    createReceiptRow('Client', maskClient(order.username)),
     createReceiptRow('Amount to pay', order.amount),
-    createReceiptRow('Status', createStatus(order.paid, order.depositPaid))
+    createReceiptRow('Status', createStatus(order, cancelled))
   );
 
-  if (order.stage) list.append(createReceiptRow('Stage', order.stage));
+  if (order.stage && !cancelled) list.append(createReceiptRow('Stage', order.stage));
 
   view.append(list);
 
-  if (order.paid) {
+  if (cancelled) {
+    view.append(createElement('p', 'modal__note', 'Contact us if you want to restore this order.'));
+  } else if (order.paid) {
     view.append(createElement('p', 'modal__note', 'This order is already paid. Thank you!'));
   } else {
-    const payLink = createElement('a', 'form__submit', 'Pay on FORMIS Pay');
+    const payLink = createElement('a', 'button form__submit', 'Pay on FORMIS Pay');
     payLink.href = `/pay/?order=${encodeURIComponent(id)}`;
     view.append(createElement('p', 'modal__note', 'Choose your country and get payment instructions.'), payLink);
   }
@@ -677,19 +512,25 @@ function createOrderView(order, id) {
   return view;
 }
 
-
 function renderPay() {
+  const lookup = createElement('div', 'lookup');
   const form = createElement('form', 'form');
   const input = createInput('input', 'For example, 12345', 'Order number', 32);
   const error = createElement('p', 'form__error');
-  const submit = createElement('button', 'form__submit', 'Find order');
+  const submit = createElement('button', 'button form__submit', 'Find order');
   const result = createElement('div', 'pay__result');
 
   form.noValidate = true;
   submit.type = 'submit';
   error.setAttribute('role', 'alert');
 
-  form.append(createField('Order number', input), error, submit, result);
+  form.append(createField('Order number', input), error, submit);
+  result.setAttribute('aria-live', 'polite');
+  lookup.append(form, result);
+  input.addEventListener('input', () => {
+    result.replaceChildren();
+    error.textContent = '';
+  });
 
   if (pendingOrder) {
     input.value = pendingOrder;
@@ -699,6 +540,7 @@ function renderPay() {
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (submit.disabled) return;
 
     const id = input.value.trim();
 
@@ -710,10 +552,11 @@ function renderPay() {
     error.textContent = '';
     result.replaceChildren();
     submit.disabled = true;
+    input.readOnly = true;
     submit.textContent = 'Searching…';
 
     try {
-      const order = await findOrder(id);
+      const order = await get({ order: id });
 
       if (order.found) result.replaceChildren(createOrderView(order, id));
       else error.textContent = 'Order not found. Check the number and try again.';
@@ -722,60 +565,73 @@ function renderPay() {
     }
 
     submit.disabled = false;
+    input.readOnly = false;
     submit.textContent = 'Find order';
   });
 
-  return form;
+  return lookup;
 }
 
-async function openSection(name) {
-  const section = sections[name];
-  activeSection = name;
+// A late response must not replace a section opened later.
+let renderId = 0;
+let returnFocus = null;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
+async function openSection(name, guideSlug) {
+  const section = sections[name];
+  const id = ++renderId;
   modalTitle.textContent = section.title;
   modalBody.replaceChildren(createSkeleton());
+  modalBody.scrollTop = 0;
+  modalBody.setAttribute('aria-busy', 'true');
   if (!modal.open) modal.showModal();
 
   try {
-    const content = await section.render();
-    if (activeSection === name) modalBody.replaceChildren(content);
+    const content = await section.render(guideSlug);
+    if (id === renderId) modalBody.replaceChildren(content);
   } catch {
-    if (activeSection === name) {
-      modalBody.replaceChildren(createElement('p', 'modal__note', 'Could not load this section. Please try again later.'));
-    }
+    if (id !== renderId) return;
+    const retry = createElement('button', 'button', 'Try again');
+    retry.type = 'button';
+    retry.addEventListener('click', () => openSection(name, guideSlug));
+    const error = createElement('p', 'form__error', 'Could not load this section. Check your connection.');
+    error.setAttribute('role', 'alert');
+    const message = createElement('div', 'cards');
+    message.append(error, retry);
+    modalBody.replaceChildren(message);
+  } finally {
+    if (id === renderId) modalBody.removeAttribute('aria-busy');
   }
 }
 
-function closeModal() {
+async function closeModal() {
   if (modal.classList.contains('is-closing')) return;
-
-  activeSection = null;
+  ++renderId;
   modal.classList.add('is-closing');
-
-  setTimeout(() => {
-    modal.classList.remove('is-closing');
-    modal.close();
-  }, 200);
+  if (!reducedMotion.matches && modal.getAnimations) {
+    await Promise.allSettled(modal.getAnimations().map(animation => animation.finished));
+  }
+  modal.close();
+  modal.classList.remove('is-closing');
+  modalBody.replaceChildren();
+  returnFocus?.focus({ preventScroll: true });
+  returnFocus = null;
 }
 
-document.querySelectorAll('[data-tile], [data-target]').forEach((trigger) => {
-  trigger.addEventListener('click', () => openSection(trigger.dataset.tile || trigger.dataset.target));
-});
-
-document.querySelectorAll('.pay').forEach((button) => {
-  button.addEventListener('pointermove', (event) => {
-    const rect = button.getBoundingClientRect();
-    button.style.setProperty('--x', `${event.clientX - rect.left}px`);
-    button.style.setProperty('--y', `${event.clientY - rect.top}px`);
+document.querySelectorAll('[data-tile], [data-target]').forEach((button) => {
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.addEventListener('click', () => {
+    const fromMenu = button.closest('nav.is-open');
+    returnFocus = fromMenu ? document.querySelector('.menu-toggle') : button;
+    if (assistant.classList.contains('is-open')) setAssistantOpen(false);
+    openSection(button.dataset.tile || button.dataset.target);
   });
 });
 
 modal.querySelector('.modal__close').addEventListener('click', closeModal);
-
 modal.addEventListener('click', (event) => {
   if (event.target === modal) closeModal();
 });
-
 modal.addEventListener('cancel', (event) => {
   event.preventDefault();
   closeModal();
@@ -787,54 +643,8 @@ function createSkeleton() {
   return list;
 }
 
-const linkedOrder = new URLSearchParams(window.location.search).get('order');
-
-if (linkedOrder) {
-  pendingOrder = linkedOrder;
-  openSection('pay');
-}
-
-function slugify(value) {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-}
-
-async function openLinkedGuide(slug) {
-  try {
-    const records = await loadSheet('guides');
-    const index = sheetCache.guides.findIndex((item) => slugify(item.title) === slug);
-
-    if (index < 0) return;
-
-    activeSection = 'guides';
-    modalTitle.textContent = 'Instructions';
-    if (!modal.open) modal.showModal();
-    showGuide(records[index]);
-  } catch {}
-}
-
-const linkedGuide = new URLSearchParams(window.location.search).get('guide');
-
-if (linkedGuide) openLinkedGuide(linkedGuide);
-
 const ticketTypes = ['Order question', 'Payment', 'Technical issue', 'Other'];
 const ticketDigits = 4;
-
-async function sendTicket(data) {
-  const response = await fetch(config.orderEndpoint, {
-    method: 'POST',
-    body: JSON.stringify({ action: 'ticket', ...data })
-  });
-  const result = await response.json();
-
-  if (!result.ok) throw new Error('Ticket request failed');
-  return result;
-}
-
-async function findTicket(id) {
-  const response = await fetch(`${config.orderEndpoint}?ticket=${encodeURIComponent(id)}`);
-  if (!response.ok) throw new Error('Ticket request failed');
-  return response.json();
-}
 
 function createBubble(author, text, className) {
   const bubble = createElement('div', `bubble ${className}`);
@@ -867,7 +677,7 @@ function showChat(ticket) {
   chat.append(back, head, messages);
 
   if (!ticket.reply) {
-    const refresh = createElement('button', 'form__submit form__submit--ghost', 'Check for reply');
+    const refresh = createElement('button', 'button form__submit form__submit--ghost', 'Check for reply');
     refresh.type = 'button';
 
     refresh.addEventListener('click', async () => {
@@ -875,8 +685,8 @@ function showChat(ticket) {
       refresh.textContent = 'Checking…';
 
       try {
-        const fresh = await findTicket(ticket.ticket);
-        showChat(fresh.found ? fresh : ticket);
+        const fresh = await get({ ticket: ticket.ticket });
+        if (chat.isConnected) showChat(fresh.found ? fresh : ticket);
       } catch {
         refresh.disabled = false;
         refresh.textContent = 'Check for reply';
@@ -902,11 +712,11 @@ function createTicketSuccess(ticket) {
 
 function createTicketForm() {
   const form = createElement('form', 'form');
-  const type = createChoice(ticketTypes, () => {});
+  const type = createChoice(ticketTypes);
   const message = createInput('textarea', 'Describe your problem', 'Message', 1500);
   const trap = createElement('input', 'form__trap');
   const error = createElement('p', 'form__error');
-  const submit = createElement('button', 'form__submit', 'Send message');
+  const submit = createElement('button', 'button form__submit', 'Send message');
 
   form.noValidate = true;
   trap.type = 'text';
@@ -927,6 +737,7 @@ function createTicketForm() {
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (submit.disabled) return;
 
     const data = { type: type.value, message: message.value.trim(), website: trap.value };
 
@@ -940,7 +751,7 @@ function createTicketForm() {
     submit.textContent = 'Sending…';
 
     try {
-      const { ticket } = await sendTicket(data);
+      const { ticket } = await post({ action: 'ticket', ...data });
       form.replaceWith(createTicketSuccess(ticket));
     } catch {
       error.textContent = 'Could not send the message. Try again later.';
@@ -954,7 +765,7 @@ function createTicketForm() {
 
 function createTicketLookup() {
   const block = createElement('div', 'lookup');
-  const row = createElement('div', 'lookup__row');
+  const row = createElement('label', 'input lookup__row');
   const input = createInput('input', '0'.repeat(ticketDigits), 'Ticket number', 10);
   const status = createElement('p', 'form__hint');
 
@@ -974,9 +785,9 @@ function createTicketLookup() {
     status.textContent = 'Checking…';
 
     try {
-      const ticket = await findTicket(`C${value}`);
+      const ticket = await get({ ticket: `C${value}` });
 
-      if (input.value !== value) return;
+      if (!input.isConnected || input.value !== value) return;
 
       if (ticket.found) {
         showChat(ticket);
@@ -1009,32 +820,11 @@ const assistantHistory = [];
 const quickQuestions = ['How do I order a website?', 'How do I pay?', 'What does it cost?'];
 let assistantStarted = false;
 let assistantBusy = false;
-let hintTimer;
-
-function clearHints() {
-  clearTimeout(hintTimer);
-  document.querySelectorAll('.is-hinted').forEach((node) => node.classList.remove('is-hinted'));
-}
-
-function highlightTargets(ids) {
-  clearHints();
-
-  ids.forEach((id) => {
-    document.querySelectorAll(`[data-tile="${id}"], [data-target="${id}"]`).forEach((node) => node.classList.add('is-hinted'));
-  });
-
-  document.querySelector(`[data-tile="${ids[0]}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  hintTimer = setTimeout(clearHints, 8000);
-}
-
-document.addEventListener('click', (event) => {
-  if (event.target.closest('.is-hinted')) clearHints();
-});
-
 async function askAssistant(messages) {
   const response = await fetch(config.assistantEndpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(45000),
     body: JSON.stringify({ messages })
   });
 
@@ -1052,7 +842,7 @@ function parseReply(raw) {
 
   return {
     text: raw.replace(/\[\[show:[a-z]+\]\]/g, '').trim(),
-    targets: [...new Set(ids)].filter((id) => sections[id]).slice(0, 2)
+    targets: [...new Set(ids)].filter((id) => Object.hasOwn(sections, id)).slice(0, 2)
   };
 }
 
@@ -1064,12 +854,13 @@ function addMessage(role, text, targets = []) {
     const chips = createElement('div', 'assistant__chips');
 
     targets.forEach((id) => {
-      const chip = createElement('button', 'assistant__chip', `Show: ${sections[id].title}`);
+      const chip = createElement('button', 'assistant__chip', sections[id].title);
       chip.type = 'button';
 
       chip.addEventListener('click', () => {
-        highlightTargets([id]);
-        if (window.matchMedia('(max-width: 960px)').matches) setAssistantOpen(false);
+        setAssistantOpen(false);
+        returnFocus = assistantToggle;
+        openSection(id);
       });
 
       chips.append(chip);
@@ -1096,7 +887,7 @@ async function sendAssistantMessage(text) {
 
   assistantBusy = true;
   assistantSend.disabled = true;
-  assistantMessages.querySelector('.assistant__chips:not(.assistant__msg .assistant__chips)')?.remove();
+  assistantMessages.querySelector(':scope > .assistant__chips')?.remove();
 
   addMessage('user', text);
   assistantHistory.push({ role: 'user', content: text });
@@ -1110,7 +901,6 @@ async function sendAssistantMessage(text) {
     assistantHistory.push({ role: 'assistant', content: reply });
     addMessage('assistant', reply, targets);
 
-    if (targets.length && window.matchMedia('(min-width: 961px)').matches) highlightTargets(targets);
   } catch {
     typing.remove();
     assistantHistory.pop();
@@ -1142,7 +932,10 @@ function setAssistantOpen(open) {
   assistant.inert = !open;
   assistantToggle.setAttribute('aria-expanded', String(open));
 
-  if (!open) return;
+  if (!open) {
+    assistantToggle.focus({ preventScroll: true });
+    return;
+  }
 
   if (!assistantStarted) startAssistant();
   if (window.matchMedia('(hover: hover)').matches) assistantInput.focus();
@@ -1165,7 +958,7 @@ document.addEventListener('keydown', (event) => {
 
 assistant.inert = true;
 
-const linkedCode = new URLSearchParams(window.location.search).get('code') || '';
+const linkedCode = params.get('code') || '';
 
 function formatSize(bytes) {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -1175,7 +968,7 @@ function createDownloadBlock(id) {
   const block = createElement('form', 'form download');
   const input = createInput('input', 'Download code', 'Download code', 40);
   const error = createElement('p', 'form__error');
-  const submit = createElement('button', 'form__submit', 'Find my files');
+  const submit = createElement('button', 'button form__submit', 'Find my files');
   const result = createElement('div', 'download__result');
 
   block.noValidate = true;
@@ -1193,6 +986,7 @@ function createDownloadBlock(id) {
 
   block.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (submit.disabled) return;
 
     const code = input.value.trim();
 
@@ -1208,12 +1002,13 @@ function createDownloadBlock(id) {
 
     try {
       const query = `order=${encodeURIComponent(id)}&code=${encodeURIComponent(code)}`;
-      const response = await fetch(`${config.filesEndpoint}/info?${query}`);
+      const response = await fetch(`${config.filesEndpoint}/info?${query}`, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
+      if (!response.ok) throw new Error('File lookup failed');
       const info = await response.json();
 
       if (info.ok) {
         const until = new Date(info.until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-        const link = createElement('a', 'form__submit', `Download ${info.name} (${formatSize(info.size)})`);
+        const link = createElement('a', 'button form__submit', `Download ${info.name} (${formatSize(info.size)})`);
 
         link.href = `${config.filesEndpoint}/download?${query}`;
         result.append(link, createElement('p', 'form__hint', `Available until ${until}. Please keep your own copy.`));
@@ -1230,3 +1025,36 @@ function createDownloadBlock(id) {
 
   return block;
 }
+
+// Restore deep links only after all form controls and listeners are initialized.
+const template = (params.get('template') || '').toLowerCase();
+if (params.get('order')) {
+  pendingOrder = params.get('order');
+  openSection('pay');
+} else if (/^[a-z]{2,10}-\d{1,3}$/.test(template)) {
+  if (document.querySelector('.shortcut--locked')) {
+    const lang = params.get('lang');
+    location.replace(lang === 'ru' || lang === 'en' ? `/templates/?lang=${lang}` : '/templates/');
+  } else {
+    pendingTemplate = template;
+    openSection('order');
+  }
+} else if (params.get('guide')) {
+  openSection('guides', params.get('guide'));
+}
+
+const cover = document.querySelector('.hero');
+const art = cover.querySelector('.art');
+const pointerMotion = matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)');
+cover.addEventListener('pointermove', (event) => {
+  if (!pointerMotion.matches || event.pointerType !== 'mouse') return;
+  const rect = cover.getBoundingClientRect();
+  const x = (event.clientX - rect.left) / rect.width - .5;
+  const y = (event.clientY - rect.top) / rect.height - .5;
+  art.style.setProperty('--yaw', (x * 9).toFixed(2) + 'deg');
+  art.style.setProperty('--pitch', (y * -7).toFixed(2) + 'deg');
+});
+cover.addEventListener('pointerleave', () => {
+  art.style.removeProperty('--pitch');
+  art.style.removeProperty('--yaw');
+});

@@ -5,32 +5,37 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#080808">
+  <meta name="theme-color" content="#f4f4f4">
   <title>FORMIS Pay Int.</title>
   <link rel="icon" href="/favicon.png" type="image/png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cal+Sans&family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/pay/pay.css">
-  <link rel="stylesheet" href="/int/int.css?v=6">
+  <link rel="preload" href="/pay/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/pay/fonts/inter.css">
+  <link rel="stylesheet" href="/pay/pay.css?v=10">
+  <link rel="stylesheet" href="/assets/menu.css">
+  <link rel="stylesheet" href="/int/int.css?v=11">
+  <link rel="stylesheet" href="/assets/selection.css">
+  <link rel="stylesheet" href="/pay/verification.css">
 </head>
 <body>
   <header class="top app-top">
-    <a class="brand" href="/int/" aria-label="FORMIS Pay Int.">
-      <img src="/int/logo.png" alt="FORMIS Pay Int." height="34" id="brand-logo">
+    <a class="brand" href="/int/" aria-label="FORMIS Pay Int." hidden>
+      <img src="/int/logo.png" alt="FORMIS Pay Int." height="32">
     </a>
     <div class="top__right" id="top-right">
       <div class="who" id="who" hidden></div>
     </div>
+    <button class="menu-toggle menu-btn" type="button" aria-label="Menu" aria-controls="sidebar" data-breakpoint="(max-width: 965px)" aria-expanded="false"></button>
   </header>
-
   <main id="app" class="app">
-    <p class="loading">Loading</p>
+    <p class="loading">…</p>
   </main>
 
-  <script src="/int/config.js?v=6"></script>
-  <script src="/int/i18n.js?v=6"></script>
-  <script src="/int/core.js?v=6"></script>
-  <script src="/int/admin.js?v=6"></script>
+  <script src="/int/config.js?v=7"></script>
+  <script src="/int/i18n.js?v=9"></script>
+  <script src="/pay/ui.js?v=10"></script>
+  <script src="/int/core.js?v=12"></script>
+  <script src="/assets/navigation.js"></script>
+  <script src="/int/verification.js?v=2"></script>
+  <script src="/int/admin.js?v=13"></script>
 </body>
 </html>

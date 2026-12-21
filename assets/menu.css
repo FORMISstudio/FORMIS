@@ -1,0 +1,49 @@
+/* Two strokes share a pivot so they meet exactly at the center. */
+.menu-toggle {
+  display: none;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  color: var(--ink);
+  background: white;
+  border-radius: 13px;
+  box-shadow: 0 2px 6px #00000009, 0 0 0 1px #0000000b;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.menu-toggle::before, .menu-toggle::after {
+  content: '';
+  grid-area: 1 / 1;
+  width: 20px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: translateY(-3px);
+  transition: transform .34s cubic-bezier(.2,.8,.25,1);
+}
+.menu-toggle::after { transform: translateY(3px); }
+.menu-toggle[aria-expanded="true"] { color: white; background: var(--ink); }
+.menu-toggle[aria-expanded="true"]::before { transform: rotate(45deg); }
+.menu-toggle[aria-expanded="true"]::after { transform: rotate(-45deg); }
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  background: #1112;
+  backdrop-filter: blur(4px);
+  transition: opacity .22s, visibility .22s;
+}
+body:has(.menu-toggle[aria-expanded="true"])::before {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+body:has(.menu-toggle) > header { position: relative; z-index: 6; }
+@media (prefers-reduced-motion: reduce) {
+  .menu-toggle::before, .menu-toggle::after, body::before { transition: none; }
+}

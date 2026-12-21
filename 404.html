@@ -4,30 +4,51 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f4f4f4">
   <title>Page not found — FORMIS</title>
   <link rel="icon" href="/favicon.png" type="image/png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cal+Sans&family=Manrope:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/pay/fonts/inter.css">
+  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/selection.css">
+  <style>
+    main {
+      margin: auto;
+      width: min(100%, 480px);
+      border-radius: var(--surface);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      background: white;
+    }
+    .code {
+      color: white;
+      background: #151515 url(/pay/ribbon.svg) right / auto 100% no-repeat;
+      padding: 26px 30px;
+      font-size: 52px;
+      font-weight: 610;
+      line-height: 1;
+      letter-spacing: -.05em;
+    }
+    .message { padding: clamp(22px, 5vw, 30px); }
+    h1 { font-size: 28px; font-weight: 640; letter-spacing: -.045em; }
+    p { color: var(--muted); margin: 8px 0 24px; }
+  </style>
 </head>
 <body>
   <header class="header">
-    <a class="header__logo" href="/" aria-label="FORMIS home">
-      <img src="/logo.png" alt="FORMIS design &amp; webdev">
+    <a class="brand" href="/" aria-label="FORMIS home">
+      <img src="/pay/logo.png" alt="FORMIS" width="1699" height="366">
     </a>
   </header>
-
-  <main class="notfound">
-    <p class="notfound__code">404</p>
-    <h1 class="notfound__title">Page not found</h1>
-    <p class="notfound__text">The page you are looking for does not exist or has been moved.</p>
-    <a class="form__submit notfound__button" href="/">Back to home</a>
+  <main>
+    <div class="code">404</div>
+    <div class="message">
+      <h1>Page not found</h1>
+      <p>The link may be out of date. You can find your order or browse our work on the homepage.</p>
+      <a class="button" href="/">Back to FORMIS <span aria-hidden="true">→</span></a>
+    </div>
   </main>
-
   <footer class="footer">
-    <a class="footer__mail" href="mailto:formisworkk@gmail.com">formisworkk@gmail.com</a>
+    <a href="mailto:formisworkk@gmail.com">formisworkk@gmail.com</a>
   </footer>
-
 </body>
 </html>

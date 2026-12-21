@@ -1,0 +1,169 @@
+(() => {
+  'use strict';
+  const { make, button, icon } = window.PayUI;
+  const endpoint = '/api/verify';
+  const cacheKey = (slug, order) => 'formis.receipt.' + (slug ? 'int.' + slug : 'studio') + '.' + order;
+  const active = new Set(['VERIFYING', 'PROCESSING', 'PARTIALLY_PAID']);
+  const copy = {
+    VERIFYING: ['Verifying your payment', 'We’ll check incoming transfers for your payment reference.'],
+    PROCESSING: ['Confirming payment', 'We’re updating your order. Please don’t pay again.'],
+    PARTIALLY_PAID: ['Partial payment received', 'We’re checking for the remaining amount. Contact support before making another transfer.'],
+    PAID: ['Payment successful', 'Your payment has been verified successfully. Your order is now confirmed.'],
+    MANUAL_REVIEW: ['Manual verification required', 'Your payment is in the review queue. Please don’t pay again.'],
+    FAILED: ['Payment not confirmed', 'Please contact support before trying again.'],
+    EXPIRED: ['Verification window closed', 'If you sent a transfer, please contact support with your order ID.'],
+    AWAITING_PAYMENT: ['Submission not received', 'Please return to your order and check the payment details.']
+  };
+  let enabled;
+  async function available(slug) {
+    if (enabled !== undefined) return enabled;
+    const response = await fetch(endpoint, {cache:'no-store', signal:AbortSignal.timeout(7000)});
+    if ([404,405].includes(response.status)) return false;
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (typeof data.enabled !== 'boolean') throw new Error();
+    enabled = data.enabled && (slug!==null || data.studio);
+    return enabled;
+  }
+  async function request(op, payload) {
+    const response = await fetch(endpoint, {
+      method:'POST', headers:{'Content-Type':'application/json'}, cache:'no-store',
+      referrerPolicy:'no-referrer', redirect:'error', signal:AbortSignal.timeout(23000),
+      body:JSON.stringify({op,...payload})
+    });
+    const data = await response.json();
+    if (op==='prepare' && response.ok && data.certificateHold) return null;
+    if (!response.ok || !Object.hasOwn(copy, data.status) || data.order !== payload.order ||
+        (payload.id && data.id !== payload.id)) throw new Error(data.error);
+    return data;
+  }
+  async function prepare({slug,state,kind}) {
+    if (!await available(slug)) return null;
+    const { id, country, method, plan } = state;
+    return request('prepare', { slug, order:id, method:slug ? method.id : kind, country:country.code,
+      phase:plan.phase, currency:plan.currency, due:plan.due });
+  }
+  function remember(slug, {order,id}) {
+    try { localStorage.setItem(cacheKey(slug,order),id); } catch {}
+    const url = new URL(location.href);
+    url.searchParams.set('order',order);
+    history.replaceState(null,'',url);
+  }
+  function details(receipt, status) {
+    const { order, method, received, currency, confirmedAt } = receipt;
+    const money = new Intl.NumberFormat('en', {style:'currency',currency}).format(received/100);
+    const rows = [['Order ID', order], ['Payment method',method]];
+    if (received || status==='PAID') rows.push(['Amount received',money]);
+    rows.push(['Verification status',status.toLowerCase().replaceAll('_',' ')]);
+    if (confirmedAt) rows.push(['Confirmed',new Date(confirmedAt).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'})]);
+    const list = make('dl','verify-data');
+    for (const [key,value] of rows) {
+      const row = make('div');
+      row.append(make('dt','',key),make('dd','',value));
+      list.append(row);
+    }
+    return list;
+  }
+  function pendingMessage(title, text, retry) {
+    const body = make('div','panel__body verify');
+    body.append(make('p','hint',text));
+    if (retry) body.append(button('Check status','btn btn--ghost',retry));
+    window.Checkout.showPanel(4,title,body);
+  }
+  function show(slug, receipt) {
+    remember(slug,receipt);
+    document.getElementById('summary').replaceChildren();
+    const body = make('div','panel__body verify');
+    const identity = {id:receipt.id,order:receipt.order};
+    let timer, busy=false, count=0, previous='';
+    const refresh = async () => {
+      if (busy || !body.isConnected) return;
+      clearTimeout(timer);
+      busy=true;
+      try {
+        const fresh=await request('status',identity);
+        if (!body.isConnected) return;
+        count++;
+        receipt=fresh;
+        render(false);
+      } catch {
+        if (body.isConnected) render(true);
+      } finally { busy=false; }
+    };
+    function render(offline) {
+      const {status,received,checking} = receipt;
+      const pending = active.has(status);
+      const delayed = status==='VERIFYING' && (count>=3 || offline);
+      const key = [status,received,checking,delayed,offline].join('.');
+      if (pending && count<60) timer=setTimeout(refresh,count<5?5000:30000);
+      if (key===previous) return;
+      previous=key;
+      const [title,message] = delayed ? ['Awaiting payment confirmation',
+        'We’re still checking your payment. You can safely close this page and return later.'] : copy[status];
+      const mark=make('div','verify-mark');
+      mark.append(icon(status==='PAID'?'check':pending?'clock':'help'));
+      body.dataset.state=status;
+      const content=make('div','verify-copy');
+      content.append(mark,make('p','hint',message));
+      body.replaceChildren(content);
+      if (pending) {
+        const progress=make('ol','verify-progress');
+        const progressText=status==='PROCESSING' ? 'Confirming your order' :
+          status==='PARTIALLY_PAID' ? 'Checking the remaining balance' :
+          checking ? 'Checking for a matching transaction' : 'Waiting for a provider check';
+        const done=make('li','is-done','Payment request received');
+        done.prepend(icon('check'));
+        progress.append(done,make('li','is-current',progressText));
+        body.append(progress);
+      }
+      body.append(details(receipt,status));
+      if (offline) body.append(make('p','hint','Connection interrupted. Showing the last verified status.'));
+      if (pending || status==='MANUAL_REVIEW') body.append(button('Check status','btn btn--ghost',refresh));
+      const link=make('a','btn',slug?'Back to payment page':'Track my order');
+      link.href=slug ? '/int/p/'+encodeURIComponent(slug) : '/?order='+encodeURIComponent(receipt.order);
+      body.append(link);
+      window.Checkout.showPanel(4,title,body);
+      const finalStep = document.querySelector('#steps li:last-child b');
+      if (finalStep) finalStep.textContent = status==='PAID' ? 'Done' : 'Review';
+    }
+    render(false);
+  }
+  async function submit(slug, ticket, items) {
+    const identity={id:ticket.id,order:ticket.order};
+    remember(slug,ticket);
+    pendingMessage('Verifying your payment','Submitting your payment request…');
+    try {
+      show(slug,await request('submit',{...identity,items}));
+    } catch (error) {
+      if (['duplicate_certificate','invalid_certificate','invalid_items'].includes(error.message)) {
+        pendingMessage('Check your certificates','Check the format and remove duplicate codes. No certificates were activated.',()=>location.reload());
+        return;
+      }
+      const retry=async()=>{
+        try { show(slug,await request('status',identity)); }
+        catch { unknown(); }
+      };
+      function unknown() {
+        pendingMessage('Submission status unknown','Check the status before submitting again. Your request may already be in the queue.',retry);
+      }
+      unknown();
+    }
+  }
+  async function resume(slug,order,phase) {
+    let id;
+    try { id=localStorage.getItem(cacheKey(slug,order)); } catch {}
+    if (!id || ['cancelled','unpriced'].includes(phase)) return false;
+    try {
+      const receipt=await request('status',{id,order});
+      if (!receipt.submitted || receipt.status==='EXPIRED' || receipt.status==='FAILED') return false;
+      if (receipt.phase==='deposit' && ['final','paid','deposit_received'].includes(phase)) return false;
+      if (phase==='paid' && receipt.status!=='PAID') return false;
+      show(slug,receipt);
+      return true;
+    } catch {
+      pendingMessage('Payment status unavailable','Please check again before making another payment.',()=>location.reload());
+      return true;
+    }
+  }
+  window.FormisVerification=Object.freeze({prepare,submit,resume,show});
+})();

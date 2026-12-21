@@ -36,6 +36,9 @@
     :host([data-position="center"]) { left: 50% !important; right: auto !important; transform: translateX(-50%) !important; }
 
     a {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-user-drag: none;
       display: flex;
       align-items: center;
       gap: 10px;

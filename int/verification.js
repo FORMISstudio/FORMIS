@@ -1,0 +1,177 @@
+(() => {
+  'use strict';
+  const { make, button, auth } = window.FPI;
+  const date = value => new Date(value).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'});
+  const money = (minor,currency) => (minor/100).toFixed(2)+' '+currency;
+  const errors = {
+    disabled:'Verification is disabled on this deployment.',
+    check_bank_first:'Check the bank connection before enabling automatic verification.',
+    forbidden:'You do not have access to this account.',
+    bank_limit:'Wait at least 65 seconds between bank connection checks.',
+    existing_webhook:'An existing or unknown bank webhook was left unchanged. Scheduled checks will continue.',
+    registration_failed:'Monobank could not register the webhook. Check access to the public HTTPS endpoint.',
+    account_or_currency_mismatch:'Check the business account, currency and last four IBAN digits.',
+    unauthorized:'Your session has expired. Sign in again.',
+    cannot_apply:'Check the amount and transaction ID. This request may have already been reviewed.',
+    unconfigured:'This integration needs server configuration.',
+    transaction_required:'Enter the transaction ID from the provider statement.'
+  };
+
+  window.VerificationAdmin = async function(view, alive) {
+    const tenant = 'studio';
+    view.lang = 'en';
+    const notice = make('p','notice notice--error');
+    notice.setAttribute('role','alert');
+    notice.hidden = true;
+    const panel = make('div','verification-admin');
+    const reload = button('Refresh', 'btn btn--sm btn--ghost', () => run('dashboard'));
+    const header = make('div','item__head');
+    header.append(make('h2','view__title','Payment verification'),reload);
+    view.replaceChildren(header,notice,panel);
+    let saving=false;
+    async function run(op, args={}) {
+      if (saving || !alive()) return;
+      saving=true;
+      panel.inert=true;
+      reload.disabled=true;
+      notice.hidden=true;
+      notice.className='notice notice--error';
+      notice.setAttribute('role','alert');
+      panel.setAttribute('aria-busy','true');
+      try {
+        const token=await auth.accessToken();
+        const res=await fetch('/api/verify',{
+          method:'POST',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(22000),
+          headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+          body:JSON.stringify({op,tenant,...args})
+        });
+        if([404,405].includes(res.status)) throw new Error('disabled');
+        const result=await res.json();
+        if(!res.ok) throw new Error(result.error);
+        if(op==='registerWebhook' && result.registered) {
+          notice.className='notice notice--ok';
+          notice.setAttribute('role','status');
+          notice.textContent='Monobank notifications are connected.';
+          notice.hidden=false;
+          return;
+        }
+        if(alive()) draw(result);
+      } catch(err) {
+        notice.hidden=false;
+        notice.textContent=errors[err.message] || 'Unable to update verification. Refresh to confirm the current status.';
+      } finally {
+        panel.inert=false;
+        panel.removeAttribute('aria-busy');
+        saving=false;
+        reload.disabled=false;
+      }
+    }
+    function draw({settings,capabilities:cap,jobs,today}) {
+      const info=make('div','provider-grid');
+      function service(name,status,detail) {
+        const node=make('section','provider-box');
+        node.append(make('p','hint',name),make('strong','',status),make('span','hint',detail));
+        info.append(node);
+        return node;
+      }
+      const bank=service('Monobank',cap.bank ? settings.bank_status.replaceAll('_',' ') : 'Not configured',
+        settings.checked_at?'Checked '+date(settings.checked_at):'No connection check yet');
+      bank.append(make('span','hint',today+' / '+cap.dailyLimit+' daily statement checks'));
+      if (cap.bank) bank.append(button('Check connection','link-btn',()=>run('probe')));
+      if (cap.bank && cap.studioReady && settings.bank_status==='Connected') {
+        bank.append(button('Connect bank webhook','link-btn',()=>{
+          if (window.confirm('Connect Monobank notifications to this site? Existing webhooks will be left unchanged.')) {
+            run('registerWebhook',{confirm:true});
+          }
+        }));
+      }
+      service('Donatov.net',cap.dcard,'No active session · manual review only');
+      service('Cloudflare browser',cap.browser,cap.browserSeconds+' / '+cap.freeDailySeconds+' s used by FORMIS today');
+      const controls=make('form','section verify-settings');
+      const toggles={};
+      function setting(key,label,ready) {
+        const line=make('label','check');
+        const input=make('input');
+        input.type='checkbox';
+        input.checked=!!settings[key];
+        input.disabled=!ready&&!input.checked;
+        line.append(input,make('span','',label+(ready?'':' · setup required')));
+        toggles[key]=input;
+        controls.append(line);
+      }
+      setting('enabled','Automatic bank verification',cap.bank && cap.studioReady);
+      setting('telegram','Telegram notifications',cap.telegram);
+      setting('callbacks','Signed confirmation webhooks',cap.callbacks);
+      const save=make('button','btn btn--sm','Save settings');
+      save.type='submit';
+      controls.append(save);
+      controls.addEventListener('submit',event=>{
+        event.preventDefault();
+        run('settings',Object.fromEntries(Object.entries(toggles).map(([k,node])=>[k,node.checked])));
+      });
+      const history=make('section','items');
+      history.append(make('h2','section__title','Verification history'));
+      if(!jobs.length) history.append(make('p','hint','No payment requests yet.'));
+      jobs.forEach(job=>history.append(historyItem(job)));
+      panel.replaceChildren(info,controls,history);
+    }
+    function historyItem(job) {
+      const card=make('article','item verify-record');
+      const title=make('div','item__head');
+      title.append(make('strong','mono',job.order),make('span','status',job.status.replaceAll('_',' ')));
+      card.append(title,make('p','',job.method+' · '+job.phase+' · '+money(job.due,job.currency)),
+        make('p','hint','Received '+money(job.received,job.currency)+' · '+date(job.time)));
+      if(job.kind==='cert') card.append(make('p','hint','Certificate records: '+job.certificates+'. No bank credit recorded.'));
+      if(job.reason) card.append(make('p','hint',job.reason.replaceAll('_',' ')));
+      const timeline=make('details');
+      timeline.append(make('summary','','Activity · '+job.attempts+' check attempts'));
+      for(const event of job.events || []) timeline.append(make('p','hint',
+        date(event.at)+' · '+event.status.replaceAll('_',' ')+(event.reason?' · '+event.reason.replaceAll('_',' '):'')));
+      for(const delivery of job.delivery || []) timeline.append(make('p','hint',
+        delivery.channel+' · '+(delivery.sent?'Delivered':delivery.error||'Queued')));
+      card.append(timeline);
+      if(['PAID','FAILED','PROCESSING'].includes(job.status)) return card;
+      const actions=make('div','form__actions');
+      const review=(action,fields={})=>run('review',{id:job.id,action,...fields});
+      if(job.source) {
+        if(tenant==='studio') actions.append(button('Retry order sync','btn btn--sm btn--ghost',()=>review('sync')));
+        actions.append(button('Close after review','btn btn--sm btn--ghost',()=>{
+          if(window.confirm('Have you reconciled the order and the funds separately? This closes the case without updating the order or releasing the transfer ID.')) review('close');
+        }));
+        card.append(actions);
+        return card;
+      }
+      if(job.bank && Date.parse(job.expiresAt)>Date.now()) actions.append(
+        button('Recheck statement','btn btn--sm btn--ghost',()=>review('retry')));
+      const confirm=make('form','section');
+      confirm.hidden=true;
+      if(job.kind!=='cert') {
+        const tx=make('input','input');
+        tx.placeholder='Provider transaction ID';
+        tx.maxLength=160;
+        tx.required=true;
+        tx.autocomplete='off';
+        const amount=make('input','input');
+        amount.inputMode='decimal';
+        amount.placeholder='Total received in '+job.currency;
+        amount.required=true;
+        for (const field of [tx,amount]) field.setAttribute('aria-label',field.placeholder);
+        const apply=make('button','btn btn--sm','Confirm receipt');
+        apply.type='submit';
+        confirm.append(make('p','hint','Only confirm after independently checking the provider statement. For a partial payment, enter the last transfer ID and the total received.'),tx,amount,apply);
+        confirm.addEventListener('submit',event=>{
+          event.preventDefault();
+          if(window.confirm('Confirm receipt of '+money(job.due,job.currency)+' for order '+job.order+'?'))
+            review('confirm',{transaction:tx.value.trim(),amount:amount.value.trim().replace(',','.')});
+        });
+        actions.append(button('Review payment','btn btn--sm',()=>{confirm.hidden=!confirm.hidden;}));
+      }
+      actions.append(button('Reject','btn btn--ghost btn--sm',()=>{
+        if(window.confirm('Reject this request and leave the order unpaid?')) review('reject');
+      }));
+      card.append(actions,confirm);
+      return card;
+    }
+    await run('dashboard');
+  };
+})();

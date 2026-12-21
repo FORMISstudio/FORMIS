@@ -3,7 +3,7 @@
   'use strict';
 
   const F = window.FPI;
-  const { make, button, copyButton, countries, countryName, formatMoney, auth, rpc, db, t } = F;
+  const { make, button, copyButton, countries, countryName, formatMoney, auth, rpc, db, t, icon, inputRow } = F;
 
   const appRoot = document.getElementById('app');
   const who = document.getElementById('who');
@@ -38,6 +38,21 @@
     if (!control.id) control.id = `f${++uid}`;
     label.htmlFor = control.id;
     wrap.append(label, control);
+    if (control.type === 'password') {
+      const toggle = button('', 'input-action', () => {
+        control.type = control.type === 'password' ? 'text' : 'password';
+        updateToggle();
+      });
+      function updateToggle() {
+        const visible = control.type === 'text';
+        toggle.setAttribute('aria-label', visible ? t('Hide password') : t('Show password'));
+        toggle.replaceChildren(icon(visible ? 'hidden' : 'eye'));
+      }
+      updateToggle();
+      wrap.append(inputRow(control, 'lock', toggle));
+    } else if (control.type === 'email') {
+      wrap.append(inputRow(control, 'email'));
+    }
     if (hint) wrap.append(make('p', 'hint', hint));
     return wrap;
   }
@@ -136,8 +151,11 @@
   }
 
   function slugify(text) {
+    const cyrillic = 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя';
+    const latin = ['a','b','v','g','d','e','yo','zh','z','i','y','k','l','m','n','o','p','r','s','t','u','f','kh','ts','ch','sh','shch','','y','','e','yu','ya'];
     return String(text)
       .toLowerCase()
+      .replace(/[а-яё]/g, (letter) => latin[cyrillic.indexOf(letter)])
       .normalize('NFKD')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
@@ -239,6 +257,7 @@
     const code = String((err && err.code) || '');
 
     if (['network', 'config', 'session', 'not_found'].includes(code)) return message;
+    if (code === 'PGRST204') return t('The page editor needs a database update. Contact the site administrator.');
 
     if (code === '23505') {
       if (/slug/.test(message)) return t('This address is already taken. Choose another one.');
@@ -310,22 +329,29 @@
   // Auth screens
   // =====================================================================
 
-  function authCard(label, title, body) {
+  function authCard(title, body) {
+    document.querySelector('.brand').hidden = true;
+    document.body.classList.remove('dashboard');
     const stage = make('div', 'stage');
     const card = make('article', 'card card--auth');
+    const banner = make('div', 'banner');
+    const logo = make('img', 'wordmark');
+    logo.src = '/int/logo.png';
+    logo.alt = 'FORMIS Pay Int.';
+    banner.append(logo);
     const panel = make('section', 'panel');
     const head = make('div', 'panel__head');
-    head.append(make('p', 'label', label), make('h1', 'panel__title', title));
+    head.append(make('h1', 'panel__title', title));
     panel.append(head, body);
-    card.append(panel);
-    stage.append(card, F.formisBadge('fbadge--float'));
+    card.append(banner, panel);
+    stage.append(card, F.formisBadge());
     appRoot.replaceChildren(stage);
   }
 
   function renderFatal(text) {
     const body = make('div', 'panel__body');
     body.append(notice(text, 'notice--error'));
-    authCard('FORMIS Pay Int.', t('Not configured'), body);
+    authCard(t('Not configured'), body);
   }
 
   function renderAuth(mode = 'login', options = {}) {
@@ -333,7 +359,7 @@
     const form = make('form', 'panel__body');
     const error = notice(options.error || '', 'notice--error');
     const info = notice(options.message || '', 'notice--ok');
-    const submit = make('button', 'btn');
+    const submit = make('button', 'btn btn--next');
     const switches = make('div', 'switch');
     submit.type = 'submit';
 
@@ -350,17 +376,21 @@
 
     if (mode === 'login') {
       submit.textContent = t('Sign in');
-      form.append(make('p', 'hint', t('FORMIS Pay Int. lets you run your own payment page: your orders, countries, instructions and payment details. Access is by invite only.')));
-      form.append(field(t('Email'), email), field(t('Password'), password), info, error, submit, switches);
+      form.append(make('p', 'hint', t('Manage your payment pages and orders.')));
+      const passField = field(t('Password'), password);
+      const row = make('div', 'label-row');
+      row.append(passField.firstChild, button(t('Forgot password?'), 'link-btn', () => renderAuth('forgot', { email: email.value.trim() })));
+      passField.prepend(row);
+      form.append(field(t('Email'), email), passField, info, error, submit, switches);
+      switches.append(make('span', '', t('Invite only')));
       switchLink(t('I have an invite'), 'signup');
-      switchLink(t('Forgot password?'), 'forgot');
 
       handler = async () => {
         if (!EMAIL_RE.test(email.value.trim()) || !password.value) throw new Error(t('Enter your email and password.'));
         await auth.signIn(email.value.trim(), password.value);
         await enterApp();
       };
-      authCard('FORMIS Pay Int.', t('Sign in'), form);
+      authCard(t('Sign in to your account'), form);
     } else if (mode === 'signup') {
       const inviteFromUrl = new URLSearchParams(window.location.search).get('invite') || '';
       const invite = input(options.invite || inviteFromUrl, { maxLength: 40, placeholder: 'FPI-XXXX-XXXX-XXXX-XXXX', autocomplete: 'off' });
@@ -404,7 +434,7 @@
         history.replaceState(null, '', '/int/');
         renderAuth('login', { email: mail, message: t('Almost done! We sent you an email. Open the link in it to confirm your account, then sign in.') });
       };
-      authCard('FORMIS Pay Int.', t('Create account'), form);
+      authCard(t('Create account'), form);
     } else if (mode === 'forgot') {
       submit.textContent = t('Send reset link');
       form.append(make('p', 'hint', t('We will send a link to set a new password.')), field(t('Email'), email), info, error, submit, switches);
@@ -415,7 +445,7 @@
         await auth.recover(email.value.trim());
         renderAuth('login', { email: email.value.trim(), message: t('If this email has an account, we sent a link to reset the password.') });
       };
-      authCard('FORMIS Pay Int.', t('Reset password'), form);
+      authCard(t('Reset password'), form);
     } else if (mode === 'reset') {
       submit.textContent = t('Save new password');
       form.append(field(t('New password'), password, t('At least 10 characters.')), field(t('Repeat password'), repeat), info, error, submit);
@@ -426,7 +456,7 @@
         await auth.setPassword(password.value);
         await enterApp(t('Password updated.'));
       };
-      authCard('FORMIS Pay Int.', t('Set a new password'), form);
+      authCard(t('Set a new password'), form);
     }
 
     form.addEventListener('submit', async (event) => {
@@ -442,9 +472,6 @@
       }
     });
 
-    const first = form.querySelector('input:not([type=hidden])');
-    if (first && !first.value) first.focus({ preventScroll: true });
-    else if (mode === 'login') password.focus({ preventScroll: true });
   }
 
   // =====================================================================
@@ -468,6 +495,8 @@
   }
 
   function renderWho() {
+    document.querySelector('.brand').hidden = false;
+    document.body.classList.add('dashboard');
     const email = make('span', 'who__email', app.profile.email);
     const out = button(t('Sign out'), 'link-btn', async () => {
       app.profile = null;
@@ -520,7 +549,8 @@
 
   function sideItem(text, href, current, extra) {
     const node = link('', href, 'side__item');
-    node.append(make('span', '', text));
+    const symbols = { '#/account': 'lock', '#/new': 'plus', '#/admin/invites': 'email', '#/admin/users': 'users' };
+    node.append(icon(symbols[href] || 'page'), make('span', '', text));
     if (extra) node.append(extra);
     if (current) node.setAttribute('aria-current', 'page');
     return node;
@@ -537,7 +567,7 @@
       pages.append(sideItem(project.name, `#/p/${project.id}/orders`, ctx.project && ctx.project.id === project.id, extra));
     });
 
-    pages.append(sideItem(t('+ New payment page'), '#/new', ctx.page === 'new'));
+    pages.append(sideItem(t('New page'), '#/new', ctx.page === 'new'));
     side.append(pages);
 
     const account = make('div', 'side__group');
@@ -548,6 +578,7 @@
       const admin = make('div', 'side__group');
       admin.append(
         make('p', 'label', t('FORMIS admin')),
+        sideItem(t('Studio verification'), '#/admin/verification', ctx.admin === 'verification'),
         sideItem(t('Invites'), '#/admin/invites', ctx.admin === 'invites'),
         sideItem(t('Users'), '#/admin/users', ctx.admin === 'users'),
         sideItem(t('All payment pages'), '#/admin/pages', ctx.admin === 'pages')
@@ -564,7 +595,9 @@
     const shell = make('div', 'shell');
     const board = make('section', 'board');
     board.append(make('p', 'loading', t('Loading')));
-    shell.append(sidebar(ctx), board);
+    const side = sidebar(ctx);
+    side.id = 'sidebar';
+    shell.append(side, board);
     appRoot.replaceChildren(shell);
 
     Promise.resolve()
@@ -582,6 +615,11 @@
     const [a, b, c, d] = route();
 
     if (a === 'admin' && app.profile.role === 'admin') {
+      if (b === 'verification') return mount({ admin:b }, (board, alive) => {
+        const view = make('div','view');
+        board.replaceChildren(boardHead(t('Studio verification')),view);
+        return window.VerificationAdmin(view, alive);
+      });
       const tab = ['invites', 'users', 'pages'].includes(b) ? b : 'invites';
       return mount({ admin: tab }, (board, alive) => adminView(board, alive, tab));
     }
@@ -592,7 +630,7 @@
     if (a === 'p') {
       const project = app.projects.find((item) => item.id === b);
       if (project) {
-        const tab = ['orders', 'methods', 'countries', 'reports', 'settings'].includes(c) ? c : 'orders';
+        const tab = ['orders', 'methods', 'countries', 'reports', 'verification', 'settings'].includes(c) ? c : 'orders';
         return mount({ project }, (board, alive) => projectView(board, alive, project, tab, d));
       }
     }
@@ -632,6 +670,196 @@
     board.replaceChildren(boardHead(t('Hi, {name}', { name: app.profile.email.split('@')[0] })), view);
   }
 
+  // Ignore empty export margins while retaining shadows and semi-transparent edges.
+  function visibleBounds(canvas) {
+    const { width, height } = canvas;
+    const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+    let left = width, top = height, right = -1, bottom = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (!pixels[(y * width + x) * 4 + 3]) continue;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+    }
+    if (right < 0) throw new Error(t('This image is fully transparent. Choose another file.'));
+    return [left, top, right - left + 1, bottom - top + 1];
+  }
+
+  async function readLogo(file) {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      throw new Error(t('Choose a PNG, JPG or WebP image up to 5 MB.'));
+    }
+    const bitmap = await createImageBitmap(file).catch(() => null);
+    if (!bitmap) throw new Error(t('Could not open this image. Try another file.'));
+    try {
+      const source = make('canvas');
+      const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
+      source.width = Math.max(1, Math.round(bitmap.width * scale));
+      source.height = Math.max(1, Math.round(bitmap.height * scale));
+      const sourceContext = source.getContext('2d');
+      sourceContext.imageSmoothingQuality = 'high';
+      sourceContext.drawImage(bitmap, 0, 0, source.width, source.height);
+      const bounds = visibleBounds(source);
+      const [, , width, height] = bounds;
+      const canvas = make('canvas');
+      // Keep transparency and as much resolution as the existing 100 KB field allows.
+      for (const size of [1024, 768, 576, 432, 320, 240, 160, 120]) {
+        const ratio = Math.min(1, size / Math.max(width, height));
+        const w = Math.max(1, Math.round(width * ratio));
+        const h = Math.max(1, Math.round(height * ratio));
+        if (canvas.width === w && canvas.height === h && size !== 1024) continue;
+        canvas.width = w;
+        canvas.height = h;
+        const context = canvas.getContext('2d');
+        context.imageSmoothingQuality = 'high';
+        context.drawImage(source, ...bounds, 0, 0, w, h);
+        if (size === 1024) {
+          const png = canvas.toDataURL('image/png');
+          if (png.length <= 100000) return png;
+        }
+        const data = canvas.toDataURL('image/webp', 0.9);
+        if (data.length <= 100000) return data;
+      }
+      throw new Error(t('Could not open this image. Try another file.'));
+    } finally {
+      bitmap.close();
+    }
+  }
+
+  function pageEditor(form, name, submit, project = {}) {
+    const organization = input(project.organization, { maxLength: 100, placeholder: t('Company or full name') });
+    const description = textarea(project.description, { rows: 3, maxLength: 400, placeholder: t('What is the payment for? What happens after payment?') });
+    const website = input(project.website, { maxLength: 240, placeholder: 'https://example.com' });
+    const email = input(project.contact_email, { type: 'email', maxLength: 120, placeholder: 'support@example.com' });
+    const note = textarea(project.contact_note, { rows: 2, maxLength: 300, placeholder: t('Optional: working hours, Telegram, anything clients should know.') });
+    const file = make('input');
+    file.type = 'file';
+    file.accept = 'image/png,image/jpeg,image/webp';
+    file.hidden = true;
+    let logo = project.logo_data || '';
+    const photo = make('div', 'photo');
+    const choose = button('', 'btn btn--ghost btn--sm', () => file.click());
+    const remove = button(t('Remove'), 'link-btn', () => {
+      logo = '';
+      imageError.hidden = true;
+      refreshImage();
+    });
+    const imageError = notice('', 'notice--error');
+    const uploader = make('div', 'uploader');
+    uploader.append(photo, choose, remove, file);
+    const picture = make('div', 'field');
+    picture.append(make('p', 'label', t('Logo or cover')), uploader, make('p', 'hint', t('PNG, JPG or WebP up to 5 MB.')), imageError);
+    const info = make('div', 'editor-group');
+    info.append(
+      make('h2', 'section__title', t('About the seller')),
+      field(t('Organization'), organization),
+      picture,
+      field(t('Payment description'), description),
+      field(t('Website'), website),
+      field(t('Contact email for clients'), email),
+      field(t('Note in the footer'), note)
+    );
+
+    const editor = make('div', 'editor');
+    const preview = make('aside', 'preview');
+    const sample = make('div', 'card');
+    const banner = make('div', 'banner');
+    const details = make('div', 'merchant');
+    const sampleForm = make('div', 'sample-form');
+    sampleForm.inert = true;
+    const steps = make('ol', 'steps');
+    F.progressSteps(steps);
+    const paste = make('span', 'input-action');
+    paste.append(icon('paste'));
+    const help = make('details', 'order-help');
+    const question = make('summary');
+    question.append(icon('help'), t('Where can I find my order number?'), icon('down'));
+    help.append(question);
+    sampleForm.append(
+      steps,
+      make('strong', 'panel__title', t('Order payment')),
+      make('p', 'hint', t('Enter your order number to see the amount and available payment methods.')),
+      make('p', 'label', t('Order number')),
+      inputRow(make('div', 'input', t('e.g. ABC123')), 'hash', paste),
+      make('div', 'btn btn--next', t('Continue')),
+      help
+    );
+    const contact = make('p', 'preview-contact');
+    sample.append(banner, details, sampleForm);
+    const previewHead = make('div', 'label-row');
+    const expand = button(t('Show form'), 'link-btn', () => {
+      const open = preview.classList.toggle('is-expanded');
+      expand.textContent = open ? t('Show less') : t('Show form');
+      expand.setAttribute('aria-expanded', String(open));
+    });
+    expand.setAttribute('aria-expanded', 'false');
+    previewHead.append(make('p', 'label', t('Client preview')), expand);
+    preview.append(previewHead, sample, contact);
+    editor.append(form, preview);
+
+    function websiteUrl() {
+      const value = website.value.trim();
+      if (!value || /[\s\\]/.test(value)) return null;
+      return F.safeUrl(/^[a-z][\w+.-]*:/i.test(value) ? value : 'https://' + value);
+    }
+
+    function refresh() {
+      const url = websiteUrl();
+      F.merchantProfile({
+        name: name.value.trim() || t('My Studio'), organization: organization.value.trim(),
+        description: description.value.trim(), website: url?.href, logoData: logo,
+      }, banner, details);
+      contact.textContent = [email.value.trim(), note.value.trim()].filter(Boolean).join('\n');
+    }
+    function refreshImage() {
+      remove.hidden = !logo;
+      choose.replaceChildren(icon('upload'), logo ? t('Replace image') : t('Upload image'));
+      photo.hidden = !logo;
+      F.merchantImage(photo, logo);
+      refresh();
+    }
+    form.addEventListener('input', refresh);
+    refreshImage();
+    file.addEventListener('change', async () => {
+      const selected = file.files[0];
+      if (!selected) return;
+      file.value = '';
+      imageError.hidden = true;
+      submit.disabled = remove.disabled = choose.disabled = true;
+      try {
+        logo = await readLogo(selected);
+        refreshImage();
+      } catch (error) {
+        showError(imageError, error.message);
+      } finally {
+        submit.disabled = remove.disabled = choose.disabled = false;
+      }
+    });
+
+    function values(error) {
+      const url = websiteUrl();
+      const mail = email.value.trim();
+      if (website.value.trim() && (!url || url.href.length > 240)) {
+        showError(error, t('Enter a valid HTTPS website address up to 240 characters.'));
+        return null;
+      }
+      if (mail && !EMAIL_RE.test(mail)) {
+        showError(error, t('Contact email is not valid.'));
+        return null;
+      }
+      // Omit unchanged values, including empty fields on pre-migration projects.
+      const fields = {
+        organization: organization.value.trim(), description: description.value.trim(),
+        logo_data: logo, website: url?.href || '', contact_email: mail, contact_note: note.value.trim(),
+      };
+      return Object.fromEntries(Object.entries(fields).filter(([key, value]) => value !== (project[key] || '')));
+    }
+    return { editor, info, values };
+  }
+
   function newProjectView(board) {
     const view = make('div', 'view');
     const form = make('form', 'form');
@@ -641,7 +869,9 @@
     const currency = select(CURRENCIES.map((code) => [code, code]), 'USD');
     const percent = input('50', { inputMode: 'numeric', maxLength: 3 });
     const submit = make('button', 'btn', t('Create payment page'));
-    const preview = make('p', 'hint mono');
+    const preview = make('p', 'hint address-preview');
+    const profile = pageEditor(form, name, submit);
+    form.addEventListener('input', () => { error.hidden = true; });
     let slugTouched = false;
 
     submit.type = 'submit';
@@ -669,9 +899,11 @@
     );
 
     form.append(
-      field(t('Name'), name, t('Shown to your clients at the top of the page.')),
+      field(t('Page name'), name),
       field(t('Address'), slug, t('3–32 characters: latin letters, digits, dashes.')),
       preview,
+      profile.info,
+      make('h2', 'section__title', t('Payment settings')),
       grid,
       error,
       make('div', 'form__actions')
@@ -686,6 +918,8 @@
       if (!SLUG_RE.test(slug.value) || slug.value.includes('--')) return showError(error, t('Address: 3–32 characters, lowercase latin letters, digits and single dashes.'));
       if (!Number.isInteger(pct) || pct < 0 || pct > 100) return showError(error, t('Deposit must be a whole number from 0 to 100.'));
 
+      const fields = profile.values(error);
+      if (!fields || submit.disabled) return;
       busy(submit, true, t('Creating…'));
       try {
         const project = await db.insert('projects', {
@@ -693,6 +927,7 @@
           slug: slug.value,
           currency: currency.value,
           deposit_percent: pct,
+          ...fields,
         });
         replaceProject(project);
         toast(t('Payment page created. Now choose the countries.'));
@@ -704,7 +939,7 @@
       }
     });
 
-    view.append(form);
+    view.append(profile.editor);
     board.replaceChildren(boardHead(t('New payment page')), view);
     name.focus({ preventScroll: true });
   }
@@ -755,7 +990,9 @@
     const count = app.newReports.get(project.id) || 0;
     const url = publicUrl(project);
     const linkRow = make('div', 'board__link');
-    linkRow.append(externalLink(url, url), copyButton(url, t('Copy link'), 'btn btn--ghost btn--sm'));
+    const open = externalLink(new URL(url).host + '/int/p/' + project.slug, url);
+    open.append(icon('external'));
+    linkRow.append(open, copyButton(url, t('Copy link'), 'btn btn--ghost btn--sm'));
     if (project.status === 'paused') linkRow.append(statusPill(t('Paused'), 'unpaid'));
     if (project.status === 'suspended') linkRow.append(statusPill(t('Suspended by FORMIS'), 'error'));
 
@@ -765,9 +1002,15 @@
       ['methods', t('Payment methods')],
       ['countries', t('Countries')],
       ['reports', t('Payments to check')],
+      ['verification', t('Auto verification')],
       ['settings', t('Settings')],
     ].forEach(([key, label]) => {
       const item = link(label, `#/p/${project.id}/${key}`);
+      if (key === 'verification') {
+        const badge = make('span', 'nav__soon', t('Coming soon'));
+        badge.prepend(icon('lock'));
+        item.append(badge);
+      }
       if (key === 'reports' && count) item.append(make('span', 'count', String(count)));
       if (key === tab) item.setAttribute('aria-current', 'page');
       nav.append(item);
@@ -777,9 +1020,21 @@
     const view = make('div', 'view');
     view.append(make('p', 'loading', t('Loading')));
     board.replaceChildren(head, view);
+    nav.querySelector('[aria-current]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 
-    const views = { orders: ordersTab, methods: methodsTab, countries: countriesTab, reports: reportsTab, settings: settingsTab };
+    const views = { orders: ordersTab, methods: methodsTab, countries: countriesTab, reports: reportsTab,
+      verification: verificationPreview, settings: settingsTab };
     await views[tab](view, alive, project, sub);
+  }
+
+  function verificationPreview(view, alive, project) {
+    const card = make('section', 'verification-preview');
+    const mark = make('div', 'verification-preview__mark');
+    mark.append(icon('lock'));
+    card.append(mark, make('h2', 'view__title', t('Coming soon')),
+      make('p', 'hint', t('Automatic payment verification is coming to Int. You can still review payments manually.')),
+      link(t('Payments to check'), `#/p/${project.id}/reports`, 'btn btn--sm btn--ghost'));
+    view.replaceChildren(card);
   }
 
   // ---------- Orders ----------
@@ -879,7 +1134,20 @@
             statusCell,
             make('td', 'muted', fmtDate(order.created_at))
           );
+          let start;
+          row.addEventListener('pointerdown', ({ clientX, clientY, timeStamp }) => {
+            start = { clientX, clientY, timeStamp };
+          });
           row.addEventListener('click', (event) => {
+            // Keep a drag or long press for copying, then let a single click open the order.
+            const selecting = start && (Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > 3 ||
+              event.timeStamp - start.timeStamp > 450);
+            start = null;
+            const selection = window.getSelection();
+            if (selecting && event.detail && selection?.type === 'Range' && selection.containsNode(row, true)) {
+              event.preventDefault();
+              return;
+            }
             if (event.target.closest('a')) return;
             go(href);
           });
@@ -1369,7 +1637,8 @@
 
   async function reportsTab(view, alive, project, sub) {
     const showAll = sub === 'all';
-    const query = `select=*&project_id=eq.${project.id}${showAll ? '' : '&status=eq.new'}&order=created_at.desc&limit=300`;
+    const columns = 'id,order_id,order_number,phase,kind,due,currency,method_title,country,status,created_at,reviewed_at';
+    const query = `select=${columns}&project_id=eq.${project.id}${showAll ? '' : '&status=eq.new'}&order=created_at.desc&limit=300`;
     const reports = await db.select('reports', query);
     if (!alive()) return;
 
@@ -1415,20 +1684,12 @@
       amount.append(t('Amount due at that moment: '), make('b', 'mono', formatMoney(report.due, report.currency)));
       item.append(amount);
 
-      if (report.kind === 'certs' && Array.isArray(report.items)) {
-        let sum = 0;
-        report.items.forEach((cert) => {
-          sum += Number(cert.amount) || 0;
-          const row = make('div', 'detail__row');
-          row.append(make('div', 'detail__value', String(cert.code)), make('div', 'detail__value num', formatMoney(cert.amount, report.currency)), copyButton(String(cert.code)));
-          item.append(row);
-        });
-        item.append(make('p', 'hint mono', t('Total of certificates: {sum}', { sum: formatMoney(sum, report.currency) })));
-      }
+      if (report.kind === 'certs') item.append(make('p','hint','Legacy certificate record. Cash confirmation is unavailable.'));
 
       if (report.status === 'new') {
         const actions = make('div', 'item__actions');
         const accept = button(t('Confirm payment'), 'btn btn--sm');
+        accept.hidden = report.kind === 'certs';
         const reject = button(t('Reject'), 'btn btn--ghost btn--sm');
 
         async function review(ok) {
@@ -1481,8 +1742,6 @@
     const slug = input(project.slug, { maxLength: 32, autocomplete: 'off' });
     const currency = select([...new Set([project.currency, ...CURRENCIES])].map((code) => [code, code]), project.currency);
     const percent = input(project.deposit_percent, { inputMode: 'numeric', maxLength: 3 });
-    const email = input(project.contact_email, { type: 'email', maxLength: 120, placeholder: 'support@example.com' });
-    const contactNote = textarea(project.contact_note, { rows: 3, maxLength: 300, placeholder: t('Optional: working hours, Telegram, anything clients should know.') });
     const status = select(
       [
         ['active', t('Active: clients can pay')],
@@ -1491,6 +1750,8 @@
       project.status === 'paused' ? 'paused' : 'active'
     );
     const submit = make('button', 'btn', t('Save settings'));
+    const profile = pageEditor(form, name, submit, project);
+    form.addEventListener('input', () => { error.hidden = true; });
     submit.type = 'submit';
     slug.classList.add('mono');
     slug.addEventListener('input', () => {
@@ -1507,16 +1768,16 @@
     grid.append(field(t('Currency'), currency), field(t('Deposit, %'), percent, t('0 or 100 = everything at once. Orders can override it.')));
 
     form.append(
-      field(t('Name'), name),
+      field(t('Page name'), name),
       field(t('Address'), slug, t('Changing it breaks links you already sent.')),
+      profile.info,
+      make('h2', 'section__title', t('Payment settings')),
       grid,
-      field(t('Contact email for clients'), email),
-      field(t('Note in the footer'), contactNote),
       field(t('Status'), status),
       error,
       submit
     );
-    parts.push(form);
+    parts.push(profile.editor);
 
     const danger = make('div', 'section section--danger');
     const remove = button(t('Delete payment page'), 'btn btn--danger btn--sm', async () => {
@@ -1547,12 +1808,12 @@
       event.preventDefault();
       error.hidden = true;
       const pct = Number(percent.value);
-      const mail = email.value.trim();
+      const fields = profile.values(error);
+      if (!fields || submit.disabled) return;
 
       if (!name.value.trim()) return showError(error, t('Enter a name.'));
       if (!SLUG_RE.test(slug.value) || slug.value.includes('--')) return showError(error, t('Address: 3–32 characters, lowercase latin letters, digits and single dashes.'));
       if (!Number.isInteger(pct) || pct < 0 || pct > 100) return showError(error, t('Deposit must be a whole number from 0 to 100.'));
-      if (mail && !EMAIL_RE.test(mail)) return showError(error, t('Contact email is not valid.'));
 
       if (slug.value !== project.slug) {
         const ok = await confirmDialog({ title: t('Change the address?'), text: t('Old links ({url}) will stop working.', { url: publicUrl(project) }), confirm: t('Change address') });
@@ -1564,8 +1825,7 @@
         slug: slug.value,
         currency: currency.value,
         deposit_percent: pct,
-        contact_email: mail,
-        contact_note: contactNote.value.trim(),
+        ...fields,
       };
       if (project.status !== 'suspended') patch.status = status.value;
 
@@ -1602,7 +1862,7 @@
 
   function table(headers, rows) {
     const wrap = make('div', 'table-wrap');
-    const node = make('table', 'table');
+    const node = make('table', 'table admin-table');
     const thead = make('thead');
     const tr = make('tr');
     headers.forEach((text) => tr.append(make('th', '', text)));
@@ -1610,8 +1870,9 @@
     const tbody = make('tbody');
     rows.forEach((cells) => {
       const row = make('tr');
-      cells.forEach((cell) => {
+      cells.forEach((cell, index) => {
         const td = make('td');
+        td.dataset.label = headers[index];
         if (cell instanceof Node) td.append(cell);
         else td.textContent = cell === null || cell === undefined || cell === '' ? '—' : String(cell);
         row.append(td);
@@ -1629,7 +1890,7 @@
 
     const form = make('form', 'form');
     const error = notice('', 'notice--error');
-    const email = input('', { type: 'email', maxLength: 200, placeholder: t('Optional: only this email can use it') });
+    const email = input('', { type: 'email', maxLength: 200, placeholder: 'name@example.com' });
     const note = input('', { maxLength: 200, placeholder: t('Who is it for?') });
     const days = select(
       [
@@ -1645,7 +1906,7 @@
     submit.type = 'submit';
 
     const grid = make('div', 'grid2');
-    grid.append(field(t('Email'), email), field(t('Valid for'), days));
+    grid.append(field(t('Email'), email, t('Optional: only this email can use it')), field(t('Valid for'), days));
     form.append(grid, field(t('Note'), note), error, submit);
 
     form.addEventListener('submit', async (event) => {
@@ -1788,26 +2049,9 @@
   // Start
   // =====================================================================
 
-  const logo = document.getElementById('brand-logo');
-  function useBrandText() {
-    const text = make('span', 'brand__text brand__text--sm', 'FORMIS Pay');
-    const tag = make('span', 'brand__tag', 'Int.');
-    logo.replaceWith(text, tag);
-  }
-  if (logo) {
-    if (logo.complete && logo.naturalWidth === 0) useBrandText();
-    else logo.addEventListener('error', useBrandText, { once: true });
-  }
-
   // Header: account + language switch, always on the right.
-  let topRight = document.getElementById('top-right');
-  if (!topRight) {
-    topRight = make('div', 'top__right');
-    topRight.id = 'top-right';
-    who.replaceWith(topRight);
-    topRight.append(who);
-  }
-  topRight.append(F.langSwitch());
+  document.getElementById('top-right').append(F.langSwitch());
+  document.querySelector('.menu-btn').setAttribute('aria-label', t('Menu'));
 
   async function boot() {
     const problem = F.configProblem();

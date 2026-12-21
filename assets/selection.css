@@ -1,0 +1,26 @@
+/* Suppress accidental selection on controls. Keep content and transaction data copyable. */
+:where(
+  button, select, summary, [role="button"], [role="tab"], [role="radio"],
+  .button, .btn, .link-btn, .back-link, .brand, .fbadge, .lang-btn,
+  nav, .nav, .side__group, .steps, .tabs, .pick label, .label, .field__label,
+  .hero, .shortcut, .modal__head, .assistant__head, .panel__title,
+  .receipt__label, .summary dt, .sample-form, .tpl-back, .tpl-chip, .tpl-card,
+  .availability, img, svg, [aria-hidden="true"]
+) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:where(img, svg, .brand, .button, .btn, .side__item, .nav a, .back-link, .tpl-card,
+       .mono a, a[href^="mailto:"], a[href^="tel:"]) {
+  -webkit-user-drag: none;
+}
+
+:where(
+  input:not([type="checkbox"], [type="radio"], [type="file"]), textarea, [contenteditable="true"],
+  pre, .mono, .mono a, .detail__value, .summary dd, .receipt__value, .address-preview,
+  .merchant-name, .merchant-copy, .order-number .card__price, a[href^="mailto:"], a[href^="tel:"]
+) {
+  -webkit-user-select: text;
+  user-select: text;
+}

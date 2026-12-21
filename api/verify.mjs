@@ -1,0 +1,265 @@
+import { allowsCountry, binding, bridge, cents, checkAccount, studioConnection, equal, mac, monoGet, notify,
+  Problem, reconcile, requireThat, sealItems, txHash } from './_lib/providers.mjs';
+
+const orderPattern = /^[A-Z0-9][A-Z0-9-]{2,31}$/;
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const reply = (body, status=200) => Response.json(body, { status,
+  headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'} });
+const allow = value => requireThat(value, 'not_available', 404);
+const isTrue = value => value === true;
+
+async function readBody(request) {
+  const reader=request.body?.getReader();
+  if (!reader) return Buffer.alloc(0);
+  let length=0;
+  const chunks=[];
+  for(;;) {
+    const {done,value}=await reader.read();
+    if(done) break;
+    length+=value.length;
+    requireThat(length<=16384,'too_large',413);
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+function parse(raw) {
+  try { return JSON.parse(raw.toString('utf8')); }
+  catch { throw new Problem('invalid_json'); }
+}
+
+function database(env,http) {
+  requireThat(/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(env.SUPABASE_URL) &&
+    env.SUPABASE_SERVICE_ROLE_KEY && env.MATCH_KEY?.length>=32,'unconfigured',503);
+  const headers={apikey:env.SUPABASE_SERVICE_ROLE_KEY,'Content-Type':'application/json'};
+  if (!headers.apikey.startsWith('sb_secret_')) headers.Authorization='Bearer '+headers.apikey;
+  async function call(path,opts) {
+    const res=await http(env.SUPABASE_URL+path,{redirect:'error',signal:AbortSignal.timeout(6000),...opts});
+    requireThat(res.ok, res.status===401?'unauthorized':'database_unavailable',res.status===401?401:503);
+    return res.json();
+  }
+  return {
+    rpc:(op,a={})=>call('/rest/v1/rpc/formis_verify',{headers,method:'POST',body:JSON.stringify({op,a})}),
+    async user(token) {
+      requireThat(/^Bearer [A-Za-z0-9._-]{32,6000}$/.test(token||''),'unauthorized',401);
+      const profile=await call('/auth/v1/user',{headers:{...headers,Authorization:token}});
+      requireThat(uuid.test(profile?.id),'unauthorized',401);
+      return profile.id;
+    }
+  };
+}
+
+async function prepare(a, ctx) {
+  const {rpc,env,http,map}=ctx;
+  const {order,slug,country,method}=a;
+  requireThat(slug===null,'int_locked',403);
+  requireThat(typeof order==='string' && typeof country==='string' && typeof method==='string' &&
+    orderPattern.test(order) && /^[A-Z]{2}$/.test(country) && /^[a-zA-Z0-9_-]{1,40}$/.test(method));
+  allow(country!=='RU' || method!=='card');
+  const selection={order,slug,country,method};
+  const quote=(await bridge('quote',selection,env,http)).quote;
+  allow(quote?.tenant==='studio' && ['full','deposit','final'].includes(quote.phase));
+  if (quote.kind==='cert' && env.CERTIFICATE_REVIEW!=='true') return {certificateHold:true};
+  requireThat(Number.isSafeInteger(quote.due) && quote.due>0 && quote.phase===a.phase &&
+    quote.currency===a.currency && quote.due===cents(a.due),'quote_changed',409);
+  const cfg=map[quote.tenant];
+  const bank=quote.kind==='card' && cfg?.method===method && cfg.currency===quote.currency &&
+    allowsCountry(cfg,country)
+    ? binding(cfg,env) : null;
+  const receipt=await rpc('prepare',{...selection,quote,tenant:quote.tenant,binding:bank});
+  allow(receipt);
+  return receipt;
+}
+
+async function admin(a,request,ctx) {
+  const {rpc,env,map,http}=ctx;
+  const tenant=a.tenant;
+  requireThat(tenant==='studio','int_locked',403);
+  const actor=await ctx.user(request.headers.get('authorization'));
+  const scope={tenant,actor};
+  let data=await rpc('dashboard',scope);
+  requireThat(data,'forbidden',403);
+  const cfg=map.studio;
+  let bank=binding(cfg,env);
+  const configured=!!(cfg.selector || bank);
+  const studioReady=!!(env.STUDIO_BRIDGE_URL && env.STUDIO_BRIDGE_SECRET?.length>=32);
+  const telegram=Boolean(cfg.telegramChatId && env.TELEGRAM_BOT_TOKEN);
+  const callbacks=Boolean(cfg.webhook && cfg.webhookSecret?.length>=32);
+  if(a.op==='probe' || a.op==='registerWebhook') {
+    requireThat(configured,'unconfigured',409);
+    requireThat(await ctx.limit('probe/studio',1,65),'bank_limit',429);
+    if(a.op==='registerWebhook') {
+      requireThat(studioReady && bank && data.settings.bank_status==='Connected' && a.confirm===true,'check_bank_first',409);
+      const account=await checkAccount(cfg,env,http);
+      requireThat(account.id===cfg.account,'account_or_currency_mismatch',409);
+      const origin=new URL(env.FORMIS_ORIGIN);
+      requireThat(origin.protocol==='https:' && origin.origin===env.FORMIS_ORIGIN,'unconfigured',409);
+      const webHookUrl=origin.origin+'/api/verify?mono=1';
+      if(account.webhook!==webHookUrl) {
+        requireThat(account.webhook==='' || account.webhook===null,'existing_webhook',409);
+        const r=await http('https://api.monobank.ua/personal/webhook',{
+          method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+          headers:{'X-Token':cfg.token,'Content-Type':'application/json'},body:JSON.stringify({webHookUrl})
+        });
+        requireThat(r.status===200,'registration_failed',503);
+      }
+      return {registered:true};
+    }
+    let message='Connected';
+    try {
+      const account=await checkAccount(cfg,env,http);
+      cfg.account=account.id;
+      bank=binding(cfg,env);
+    } catch(e){ message=e instanceof Problem ? e.message : 'bank_unavailable'; }
+    data=await rpc('probe',{...scope,message,binding:bank,account:cfg.account,selector:cfg.selector});
+  } else if(a.op==='settings') {
+    if(a.enabled)
+      requireThat(studioReady && bank && data.settings.bank_status==='Connected' &&
+        (data.settings.enabled || Date.parse(data.settings.checked_at)>Date.now()-3600000),'check_bank_first',409);
+    requireThat((!a.telegram || telegram) && (!a.callbacks || callbacks),'unconfigured',409);
+    data=await rpc('settings',{...scope,enabled:isTrue(a.enabled),telegram:isTrue(a.telegram),callbacks:isTrue(a.callbacks)});
+  } else if(a.op==='review') {
+    requireThat(uuid.test(a.id) && ['retry','confirm','reject','sync','close'].includes(a.action));
+    const args={...scope,action:a.action,id:a.id};
+    if (a.action==='confirm') {
+      requireThat(typeof a.transaction==='string' && /^[\w-]{3,160}$/.test(a.transaction),'transaction_required');
+      args.hash=txHash(a.transaction,env);
+      args.amount=cents(a.amount);
+    }
+    requireThat((await rpc('review',args))?.ok,'cannot_apply',409);
+    data=await rpc('dashboard',scope);
+  }
+  allow(data);
+  if (!bank && data.settings.bank_status==='Connected') {
+    data.settings.bank_status='Check connection';
+    data.settings.enabled=false;
+  }
+  return {...data,capabilities:{bank:configured,telegram,callbacks,studioReady,
+    dailyLimit:dailyLimit(cfg),dcard:'Policy hold', browser:'Off',browserSeconds:0,freeDailySeconds:600}};
+}
+
+function dailyLimit(cfg) {
+  return Number.isInteger(cfg?.dailyLimit) ? Math.min(240,Math.max(0,cfg.dailyLimit)) : 100;
+}
+
+async function bankEvent(body, ctx) {
+  const {map,rpc}=ctx;
+  const incoming=body?.data;
+  requireThat(body?.type==='StatementItem' && typeof incoming?.account==='string','invalid_event');
+  if (!map.studio.account || incoming.account!==map.studio.account || !(incoming.statementItem?.amount>0)) return {ok:true};
+  if(await ctx.limit('wake/studio',1,60)) await rpc('wake',{tenant:'studio'});
+  return {ok:true};
+}
+
+export async function processJob(j,ctx) {
+  requireThat(j.tenant==='studio','int_locked',403);
+  const {map,rpc,env,http}=ctx;
+  const cfg=map[j.tenant];
+  const scope={id:j.id,lease:j.lease};
+  const defer=(status,reason,delay=120)=>rpc('defer',{...scope,status,reason,delay});
+  const manual=reason=>defer('MANUAL_REVIEW',reason);
+  try {
+    if(j.status!=='PROCESSING') {
+      if(!j.enabled || !j.binding || binding(cfg,env)!==j.binding) return manual('binding_changed');
+      if(Date.parse(j.expires_at)<=Date.now()) return defer(j.received?'MANUAL_REVIEW':'EXPIRED','window_closed');
+      const from=Math.floor(Date.parse(j.created_at)/1000), to=Math.floor(Date.now()/1000);
+      if(from>=to || !await ctx.limit('statement/'+j.binding,1,65))
+        return defer(j.status,'bank_cooldown',70);
+      if (!allowsCountry(cfg,j.country)) return manual('country_review');
+      if (!await rpc('budget',{tenant:j.tenant,max:dailyLimit(cfg)})) return manual('daily_limit');
+      const rows=await monoGet('/personal/statement/'+cfg.account+'/'+from+'/'+to,cfg,env,http);
+      const match=reconcile(rows,j,env);
+      if(match.pending) return defer(j.status,'bank_hold');
+      j=await rpc('record',{...scope,...match});
+      if(!j || j.status!=='PROCESSING') return;
+    }
+    if(j.decision==='bank' && (j.enabled===false || binding(cfg,env)!==j.binding)) return manual('binding_changed');
+    let applied;
+    if(j.tenant==='studio') {
+      const result=await bridge('apply',{order:j.number,key:j.order_key,id:j.id,version:j.version,
+        currency:j.currency,phase:j.phase,due:j.due,method:j.method,country:j.country},env,http);
+      requireThat(result.applied===j.id,'studio_unconfirmed',409);
+      applied=result.applied;
+    }
+    await rpc('commit',{...scope,applied});
+  } catch(e) {
+    const reason=e instanceof Problem ? e.message : 'provider_unavailable';
+    if(['bank_access_revoked','order_changed','studio_unconfigured','studio_unconfirmed'].includes(reason) ||
+        j.attempts>=10 || Date.parse(j.expires_at)<=Date.now()) return manual(reason);
+    return defer(j.status,reason,Math.min(1800,90*j.attempts));
+  }
+}
+
+async function drain(ctx) {
+  const j=await ctx.rpc('claim');
+  if(j) await processJob(j,ctx);
+  const event=await ctx.rpc('delivery');
+  if(event?.tenant==='studio') {
+    let error;
+    try { await notify(event,ctx.map[event.tenant],ctx.env,ctx.http); }
+    catch { error='delivery_failed'; }
+    await ctx.rpc('delivered',{id:event.id,attempt:event.attempts,error});
+  }
+  return {ok:true};
+}
+
+export function createApi(env, http=fetch, db=database) {
+  return async function handle(request) {
+    try {
+      const url=new URL(request.url);
+      const mono=url.searchParams.get('mono')==='1';
+      if(request.method==='GET' && !mono) return reply({
+        enabled:env.VERIFICATION_ENABLED==='true',
+        studio:!!(env.STUDIO_BRIDGE_URL && env.STUDIO_BRIDGE_SECRET)
+      });
+      if(env.VERIFICATION_ENABLED!=='true') return reply({error:'disabled'},503);
+      if(request.method==='GET' && mono) return reply({ok:true});
+      requireThat(request.method==='POST','method_not_allowed',405);
+      const raw=await readBody(request);
+      // Corporate enrollment probes use an empty POST. Personal enrollment uses GET.
+      if(mono && !raw.length) return reply({ok:true});
+      const a=parse(raw);
+      requireThat(a && typeof a==='object' && !Array.isArray(a));
+      const studio=studioConnection(env);
+      const ctx={env,http,map:{studio},...db(env,http)};
+      async function loadAccount() {
+        if(studio.selector) studio.account=await ctx.rpc('studio_account',{selector:studio.selector});
+      }
+      ctx.limit=(key,max,seconds)=>ctx.rpc('limit',{key:mac(env.MATCH_KEY,key),max,seconds});
+      if(mono) {
+        await loadAccount();
+        return reply(await bankEvent(a,ctx));
+      }
+      if(a.op==='tick') {
+        const time=request.headers.get('x-formis-time');
+        requireThat(/^\d{10}$/.test(time) && Math.abs(Date.now()/1000-Number(time))<90 &&
+           equal(request.headers.get('x-formis-signature'),mac(env.CRON_SECRET,time+'.tick')),'forbidden',403);
+        requireThat(await ctx.limit('tick/'+time,1,180),'duplicate_tick',409);
+        await loadAccount();
+        return reply(await drain(ctx));
+      }
+      requireThat(request.headers.get('content-type')?.startsWith('application/json') &&
+        request.headers.get('origin')===env.FORMIS_ORIGIN && !!env.FORMIS_ORIGIN,'forbidden',403);
+      const ip=request.headers.get('x-vercel-forwarded-for') || request.headers.get('x-forwarded-for') || 'unknown';
+      const poll=a.op==='status';
+      requireThat(await ctx.limit((poll?'status/':'write/')+ip.split(',')[0],poll?80:32,60),'rate_limited',429);
+      if (!poll && a.op!=='submit') await loadAccount();
+      if(['dashboard','settings','probe','registerWebhook','review'].includes(a.op)) return reply(await admin(a,request,ctx));
+      if(a.op==='prepare') return reply(await prepare(a,ctx));
+      requireThat(['submit','status'].includes(a.op) && typeof a.id==='string' && typeof a.order==='string' &&
+        uuid.test(a.id) && orderPattern.test(a.order));
+      const payload={id:a.id,order:a.order};
+      if(!poll && a.items!==undefined) {
+        requireThat(env.CERTIFICATE_REVIEW==='true','disabled',403);
+        payload.certs=sealItems(a.items,a.id,env);
+      }
+      const result=await ctx.rpc(a.op,payload);
+      allow(result);
+      return reply(result);
+    } catch(e) {
+      // Never serialize upstream responses, request bodies, exceptions or credentials.
+      return e instanceof Problem ? reply({error:e.message},e.status) : reply({error:'verification_unavailable'},503);
+    }
+  };
+}
+
+export default { fetch:createApi(process.env) };

@@ -1,4 +1,4 @@
-// FORMIS Pay Int. — shared code: DOM helpers, countries, money, Supabase REST client.
+// FORMIS Pay Int. — merchant profile, authentication and Supabase REST client.
 // No third-party scripts: everything talks to Supabase over plain fetch.
 (() => {
   'use strict';
@@ -7,68 +7,7 @@
   const base = String(cfg.supabaseUrl || '').replace(/\/+$/, '');
   const key = String(cfg.supabaseKey || '');
 
-  // ---------- Language ----------
-
-  const LANGS = ['en', 'ru'];
-  const LANG_KEY = 'fpi.lang';
-
-  function detectLang() {
-    const fromUrl = new URLSearchParams(window.location.search).get('lang');
-    if (LANGS.includes(fromUrl)) {
-      try {
-        localStorage.setItem(LANG_KEY, fromUrl);
-      } catch {
-        // ignore
-      }
-      return fromUrl;
-    }
-    try {
-      const saved = localStorage.getItem(LANG_KEY);
-      if (LANGS.includes(saved)) return saved;
-    } catch {
-      // ignore
-    }
-    return /^(ru|uk|be|kk|ky|uz|hy|az|ka|tg)\b/i.test(navigator.language || '') ? 'ru' : 'en';
-  }
-
-  const lang = detectLang();
-  const dictionary = (window.FPI_I18N && window.FPI_I18N[lang]) || {};
-  document.documentElement.lang = lang;
-
-  // t('Hello, {name}', { name }) — English text is the key; missing keys fall back to English.
-  function t(text, vars) {
-    const template = Object.prototype.hasOwnProperty.call(dictionary, text) ? dictionary[text] : text;
-    if (!vars) return template;
-    return template.replace(/\{(\w+)\}/g, (match, name) => (Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match));
-  }
-
-  function setLang(next) {
-    if (!LANGS.includes(next)) return;
-    try {
-      localStorage.setItem(LANG_KEY, next);
-    } catch {
-      // ignore
-    }
-    // Drop ?lang= and reload: a hash-only change would not reload the admin panel.
-    const url = new URL(window.location.href);
-    url.searchParams.delete('lang');
-    history.replaceState(null, '', url.pathname + url.search + url.hash);
-    window.location.reload();
-  }
-
-  function langSwitch() {
-    const next = lang === 'ru' ? 'en' : 'ru';
-    const node = document.createElement('button');
-    node.type = 'button';
-    node.className = 'lang-btn';
-    node.textContent = next.toUpperCase();
-    node.setAttribute('aria-label', next === 'ru' ? 'Русский' : 'English');
-    node.title = next === 'ru' ? 'Русский' : 'English';
-    node.addEventListener('click', () => setLang(next));
-    return node;
-  }
-
-  const locale = lang === 'ru' ? 'ru-RU' : 'en-GB';
+  const { t } = window.PayUI;
 
   // "Created by formis.space" — the same badge as /badge.js, built without inline styles (CSP).
   function formisBadge(className = '') {
@@ -107,93 +46,6 @@
     return '';
   }
 
-  // ---------- DOM ----------
-
-  function make(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined && text !== null) node.textContent = text;
-    return node;
-  }
-
-  function button(text, className = 'btn', onClick) {
-    const node = make('button', className, text);
-    node.type = 'button';
-    if (onClick) node.addEventListener('click', onClick);
-    return node;
-  }
-
-  function safeUrl(value, httpsOnly = true) {
-    try {
-      const url = new URL(String(value || '').trim());
-      const ok = httpsOnly ? url.protocol === 'https:' : ['http:', 'https:'].includes(url.protocol);
-      return ok && !url.username && !url.password ? url : null;
-    } catch {
-      return null;
-    }
-  }
-
-  async function copyText(text) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  function copyButton(getText, label = t('Copy'), className = 'detail__copy') {
-    const node = button(label, className);
-    node.addEventListener('click', async () => {
-      const ok = await copyText(typeof getText === 'function' ? getText() : getText);
-      node.textContent = ok ? t('Copied') : t('Select and copy');
-      setTimeout(() => {
-        node.textContent = label;
-      }, 1600);
-    });
-    return node;
-  }
-
-  // ---------- Countries ----------
-
-  const countryCodes = 'AD AE AF AG AI AL AM AO AR AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BR BS BT BW BY BZ CA CD CF CG CH CI CK CL CM CN CO CR CU CV CW CY CZ DE DJ DK DM DO DZ EC EE EG ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GT GU GW GY HK HN HR HT HU ID IE IL IM IN IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MQ MR MS MT MU MV MW MX MY MZ NA NC NE NG NI NL NO NP NR NZ OM PA PE PF PG PH PK PL PM PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SI SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TG TH TJ TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VG VI VN VU WS XK YE YT ZA ZM ZW'.split(' ');
-
-  let regionNames = null;
-  try {
-    regionNames = new Intl.DisplayNames([lang], { type: 'region' });
-  } catch {
-    regionNames = null;
-  }
-
-  function countryName(code) {
-    try {
-      return (regionNames && regionNames.of(code)) || code;
-    } catch {
-      return code;
-    }
-  }
-
-  const countries = countryCodes
-    .map((code) => ({ code, name: countryName(code) }))
-    .sort((a, b) => a.name.localeCompare(b.name, lang));
-
-  // ---------- Money ----------
-
-  function formatMoney(value, currency) {
-    const number = Number(value);
-    if (!Number.isFinite(number)) return '—';
-    try {
-      return new Intl.NumberFormat(locale, {
-        style: 'currency',
-        currency,
-        minimumFractionDigits: Number.isInteger(number) ? 0 : 2,
-        maximumFractionDigits: 2,
-      }).format(number);
-    } catch {
-      return `${number.toFixed(2)} ${currency}`;
-    }
-  }
-
   // ---------- HTTP ----------
 
   class ApiError extends Error {
@@ -211,7 +63,7 @@
     const init = {
       method,
       headers: { apikey: key, ...headers },
-      signal,
+      signal: signal || AbortSignal.timeout(30000),
       cache: 'no-store',
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
@@ -320,6 +172,7 @@
   }
 
   const auth = {
+    accessToken,
     get session() {
       return session;
     },
@@ -417,22 +270,111 @@
     },
   };
 
+  // Inspect a small sample so saved images get the same layout as new uploads.
+  function logoAppearance(img) {
+    const ratio = img.naturalWidth / img.naturalHeight;
+    const sample = document.createElement('canvas');
+    sample.width = Math.max(1, Math.round(96 * Math.min(1, ratio)));
+    sample.height = Math.max(1, Math.round(96 / Math.max(1, ratio)));
+    const ctx = sample.getContext('2d');
+    ctx.drawImage(img, 0, 0, sample.width, sample.height);
+    const pixels = ctx.getImageData(0, 0, sample.width, sample.height).data;
+    let alpha = 0;
+    let brightness = 0;
+    let flatEdge = true;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const weight = pixels[i + 3] / 255;
+      alpha += weight;
+      brightness += weight * (0.213 * pixels[i] + 0.715 * pixels[i + 1] + 0.072 * pixels[i + 2]);
+      const x = (i / 4) % sample.width;
+      if (x === 0 || x === sample.width - 1) {
+        for (let c = 0; c < 3; c++) {
+          if (Math.abs(pixels[i + c] - pixels[c]) > 15) flatEdge = false;
+        }
+      }
+    }
+
+    const transparent = alpha < sample.width * sample.height * 0.98;
+    const wide = ratio >= 1.45;
+    // Older uploads may already include a solid backdrop around the wordmark.
+    const solid = !transparent && flatEdge && ratio >= 2.4;
+    const layout = !wide ? 'icon' : transparent || solid ? 'wordmark' : 'cover';
+    const light = transparent ? brightness < 112 * alpha : solid && pixels[1] > 150;
+    return { layout, light, background: solid ? `rgb(${pixels[0]},${pixels[1]},${pixels[2]})` : '' };
+  }
+
+  function merchantImage(host, source) {
+    const existing = host.querySelector('.merchant-logo');
+    if (existing && existing.src === source) return;
+    existing?.remove();
+    delete host.dataset.art;
+    host.classList.remove('light-logo-bg');
+    host.style.removeProperty('background-color');
+    if (!source || !/^data:image\/(webp|png);base64,/.test(source)) return;
+
+    const img = window.PayUI.make('img', 'merchant-logo');
+    img.alt = '';
+    img.hidden = true;
+    img.addEventListener('load', () => {
+      if (img.parentNode !== host) return;
+      const { layout, light, background } = logoAppearance(img);
+      host.dataset.art = layout;
+      host.classList.toggle('light-logo-bg', light);
+      if (background) host.style.backgroundColor = background;
+      img.hidden = false;
+    }, { once: true });
+    img.addEventListener('error', () => img.remove(), { once: true });
+    host.prepend(img);
+    img.src = source;
+  }
+
+  // The dashboard preview and public page render the same user-supplied profile.
+  function merchantProfile({ name, organization, description, website, logoData }, banner, details) {
+    const { make, button, safeUrl, icon } = window.PayUI;
+    let title = banner.querySelector('.merchant-name');
+    if (!title) {
+      title = make('div', 'merchant-name');
+      banner.replaceChildren(title);
+    }
+    title.replaceChildren(make('strong', '', name));
+    if (organization && organization !== name) title.append(make('span', '', organization));
+    merchantImage(banner, logoData);
+
+    details.replaceChildren();
+    if (description) {
+      const copy = make('p', 'merchant-copy', description);
+      details.append(copy);
+      const brief = Array.from(description.split('\n', 3).join('\n')).slice(0, 140).join('').trimEnd();
+      if (brief.length < description.trimEnd().length) {
+        const more = button('', 'merchant-toggle');
+        function expand(open) {
+          copy.textContent = open ? description : brief + '…';
+          more.textContent = open ? t('Show less') : t('Read more');
+          more.setAttribute('aria-expanded', String(open));
+        }
+        expand(false);
+        more.addEventListener('click', () => expand(more.getAttribute('aria-expanded') !== 'true'));
+        details.append(more);
+      }
+    }
+    const url = safeUrl(website);
+    if (url) {
+      const site = make('a', 'merchant-site', url.hostname);
+      site.href = url.href;
+      site.target = '_blank';
+      site.rel = 'noopener noreferrer';
+      site.append(icon('external'));
+      details.append(site);
+    }
+  }
+
   window.FPI = Object.freeze({
+    merchantProfile,
+    merchantImage,
     config: cfg,
-    lang,
-    locale,
-    t,
-    langSwitch,
+    ...window.PayUI,
     formisBadge,
     configProblem,
-    make,
-    button,
-    safeUrl,
-    copyText,
-    copyButton,
-    countries,
-    countryName,
-    formatMoney,
     ApiError,
     auth,
     rpc,

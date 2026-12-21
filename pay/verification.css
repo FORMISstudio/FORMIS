@@ -1,0 +1,44 @@
+/* The same receipt is used by the studio and merchant checkout. */
+.verify { gap: 16px; }
+.verify-copy { display:flex; align-items:center; gap:14px; }
+.verify-mark {
+  display:grid; place-items:center; flex:none; width:44px; height:44px;
+  border-radius:14px; color:var(--ink); background:#f1f1f1;
+}
+.verify-mark .icon { width:23px; height:23px; }
+.verify[data-state="PAID"] .verify-mark { color:white; background:var(--ink); border-radius:50%; }
+.verify-progress {
+  display:grid; gap:12px; background:var(--soft); border-radius:14px;
+  list-style:none; font-size:14px; padding:16px;
+}
+.verify-progress li { display:flex; align-items:center; gap:10px; }
+.verify-progress .icon { width:18px; height:18px; padding:3px; background:var(--ink); color:white; border-radius:50%; }
+.verify-progress .is-current::before {
+  content:''; width:17px; height:17px; flex:none; border:2px solid #ccc;
+  border-top-color:var(--ink); border-radius:50%; animation:verify-turn .95s linear infinite;
+}
+@keyframes verify-turn { to { transform:rotate(360deg); } }
+.verify-data { display:grid; gap:10px; border-top:1px solid var(--line); padding:18px 0 6px; font-size:14px; }
+.verify-data div { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+.verify-data dt { color:var(--muted); user-select:none; }
+.verify-data dd { font-weight:550; text-align:right; max-width:60%; overflow-wrap:anywhere; }
+.verify-data dd::first-letter { text-transform:uppercase; }
+.verification-admin { display:grid; gap:24px; min-width:0; }
+.verification-admin[aria-busy="true"] { opacity:.6; }
+.provider-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr)); gap:10px; }
+.provider-box { padding:18px; display:grid; align-content:start; justify-items:start; gap:6px; background:var(--soft); border-radius:14px; }
+.provider-box strong { font-size:17px; font-weight:610; letter-spacing:-.03em; }
+.provider-box .hint { font-size:13px; }
+.provider-box .link-btn { margin-top:6px; text-decoration:underline; }
+.verify-settings { align-items:start; }
+.verify-settings .check { user-select:none; }
+.verify-record { display:grid; gap:10px; overflow-wrap:anywhere; }
+.verify-record details > p { margin-top:6px; }
+.verify-record summary { font-size:13px; font-weight:540; }
+.verify-record .form__actions { flex-wrap:wrap; }
+@media (prefers-reduced-motion:reduce) { .verify-progress .is-current::before { animation:none; } }
+@media (max-width:420px) {
+  .verify-data, .verify-progress { font-size:13px; }
+  .verify-mark { width:38px; height:38px; }
+  .verify-record .form__actions .btn { width:100%; }
+}
