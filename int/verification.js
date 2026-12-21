@@ -11,6 +11,8 @@
     existing_webhook:'An existing or unknown bank webhook was left unchanged. Scheduled checks will continue.',
     registration_failed:'Monobank could not register the webhook. Check access to the public HTTPS endpoint.',
     account_or_currency_mismatch:'Check the business account, currency and last four IBAN digits.',
+    business_account_required:'A personal account cannot receive studio payments. Connect a sole proprietor (FOP) account.',
+    ambiguous_account:'More than one business account matches. Check the currency and IBAN suffix.',
     unauthorized:'Your session has expired. Sign in again.',
     cannot_apply:'Check the amount and transaction ID. This request may have already been reviewed.',
     unconfigured:'This integration needs server configuration.',
@@ -74,8 +76,16 @@
         info.append(node);
         return node;
       }
+      const connected=cap.bank && settings.bank_status==='Connected';
       const bank=service('Monobank',cap.bank ? settings.bank_status.replaceAll('_',' ') : 'Not configured',
         settings.checked_at?'Checked '+date(settings.checked_at):'No connection check yet');
+      if (errors[settings.bank_status]) bank.append(make('p','hint',errors[settings.bank_status]));
+      if (connected) {
+        const state=cap.automaticActive ? 'Automatic checks active' : !settings.enabled
+          ? 'Enable automatic bank verification and save settings.'
+          : 'Card payments paused. Check the scheduler, CRON_SECRET and daily limit, then refresh.';
+        bank.append(make('p','hint',state));
+      }
       bank.append(make('span','hint',today+' / '+cap.dailyLimit+' daily statement checks'));
       if (cap.bank) bank.append(button('Check connection','link-btn',()=>run('probe')));
       if (cap.bank && cap.studioReady && settings.bank_status==='Connected') {
@@ -99,7 +109,7 @@
         toggles[key]=input;
         controls.append(line);
       }
-      setting('enabled','Automatic bank verification',cap.bank && cap.studioReady);
+      setting('enabled','Automatic bank verification',connected && cap.studioReady);
       setting('telegram','Telegram notifications',cap.telegram);
       setting('callbacks','Signed confirmation webhooks',cap.callbacks);
       const save=make('button','btn btn--sm','Save settings');

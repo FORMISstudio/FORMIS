@@ -423,6 +423,12 @@
       if (options.slug === null) ticket = await window.FormisVerification.prepare(options);
       if (!body.isConnected) return;
       if (ticket?.submitted) return window.FormisVerification.show(options.slug, ticket);
+      if (options.slug === null && kind === 'card' && !ticket?.bank) {
+        wait.replaceWith(noticeNode('Card payments are temporarily unavailable. Please contact support.'));
+        body.append(button(t('Try again'), 'btn btn--ghost', onChoice));
+        if (onBack) body.append(button(t('Change country'), 'btn btn--ghost', onBack));
+        return;
+      }
       if (!ticket && kind === 'cert') {
         wait.replaceWith(noticeNode(t('Secure certificate review is unavailable. Please contact support.')));
         if (onBack) body.append(button(t('Change country'), 'btn btn--ghost', onBack));

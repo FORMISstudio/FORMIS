@@ -32,7 +32,7 @@
       body:JSON.stringify({op,...payload})
     });
     const data = await response.json();
-    if (op==='prepare' && response.ok && data.certificateHold) return null;
+    if (op==='prepare' && response.ok && (data.certificateHold || data.bankUnavailable)) return null;
     if (!response.ok || !Object.hasOwn(copy, data.status) || data.order !== payload.order ||
         (payload.id && data.id !== payload.id)) throw new Error(data.error);
     return data;

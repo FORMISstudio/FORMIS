@@ -1,5 +1,5 @@
 import { allowsCountry, binding, bridge, cents, checkAccount, studioConnection, equal, mac, monoGet, notify,
-  Problem, reconcile, requireThat, sealItems, txHash } from './_lib/providers.mjs';
+  Problem, reconcile, requireThat, sealItems, txHash, validTransactionId } from './_lib/providers.mjs';
 
 const orderPattern = /^[A-Z0-9][A-Z0-9-]{2,31}$/;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -39,6 +39,9 @@ function database(env,http) {
   }
   return {
     rpc:(op,a={})=>call('/rest/v1/rpc/formis_verify',{headers,method:'POST',body:JSON.stringify({op,a})}),
+    studioActive:(bank,proof)=>call('/rest/v1/rpc/formis_studio_ready',{
+      headers,method:'POST',body:JSON.stringify({expected_binding:bank,proof})
+    }),
     async user(token) {
       requireThat(/^Bearer [A-Za-z0-9._-]{32,6000}$/.test(token||''),'unauthorized',401);
       const profile=await call('/auth/v1/user',{headers:{...headers,Authorization:token}});
@@ -46,6 +49,13 @@ function database(env,http) {
       return profile.id;
     }
   };
+}
+
+async function automaticReady(ctx,bank) {
+  if(!bank || (ctx.env.CRON_SECRET || '').length<32 || dailyLimit(ctx.map.studio)===0) return false;
+  // The readiness function is installed by the private activation script.
+  try { return await ctx.studioActive(bank,mac(ctx.env.CRON_SECRET,'ready/'+bank))===true; }
+  catch { return false; }
 }
 
 async function prepare(a, ctx) {
@@ -65,6 +75,7 @@ async function prepare(a, ctx) {
   const bank=quote.kind==='card' && cfg?.method===method && cfg.currency===quote.currency &&
     allowsCountry(cfg,country)
     ? binding(cfg,env) : null;
+  if (method==='card' && !await automaticReady(ctx,bank)) return {bankUnavailable:true};
   const receipt=await rpc('prepare',{...selection,quote,tenant:quote.tenant,binding:bank});
   allow(receipt);
   return receipt;
@@ -121,7 +132,7 @@ async function admin(a,request,ctx) {
     requireThat(uuid.test(a.id) && ['retry','confirm','reject','sync','close'].includes(a.action));
     const args={...scope,action:a.action,id:a.id};
     if (a.action==='confirm') {
-      requireThat(typeof a.transaction==='string' && /^[\w-]{3,160}$/.test(a.transaction),'transaction_required');
+      requireThat(validTransactionId(a.transaction) && a.transaction.length>=3,'transaction_required');
       args.hash=txHash(a.transaction,env);
       args.amount=cents(a.amount);
     }
@@ -133,7 +144,8 @@ async function admin(a,request,ctx) {
     data.settings.bank_status='Check connection';
     data.settings.enabled=false;
   }
-  return {...data,capabilities:{bank:configured,telegram,callbacks,studioReady,
+  const automaticActive=studioReady && data.settings.enabled && await automaticReady(ctx,bank);
+  return {...data,capabilities:{bank:configured,telegram,callbacks,studioReady,automaticActive,
     dailyLimit:dailyLimit(cfg),dcard:'Policy hold', browser:'Off',browserSeconds:0,freeDailySeconds:600}};
 }
 

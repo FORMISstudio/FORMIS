@@ -111,6 +111,10 @@ export function binding(cfg, env) {
 export function txHash(id, env) {
   return mac(env.MATCH_KEY, 'monobank/' + id);
 }
+// A statement ID is opaque. Preserve trailing padding exactly as returned by mono.
+export function validTransactionId(id) {
+  return typeof id==='string' && id.length<=160 && /^[\w+/-]+={0,2}$/.test(id);
+}
 export function bankHeaders(path, cfg, env) {
   if (cfg.token) return { 'X-Token': cfg.token };
   requireThat(cfg.requestId,'provider_access_required',503);
@@ -137,8 +141,10 @@ export async function monoGet(path, cfg, env, http) {
 export async function checkAccount(cfg, env, http) {
   const info = await monoGet('/personal/client-info', cfg, env, http);
   const accounts = [...(info.accounts || []), ...(info.managedClients || []).flatMap(c => c.accounts || [])];
-  const matching = accounts.filter(a=>a.type==='fop' && a.currencyCode===units[cfg.currency] &&
+  const candidates = accounts.filter(a=>a.currencyCode===units[cfg.currency] &&
     (cfg.selector ? typeof a.iban==='string' && a.iban.endsWith(cfg.suffix) : a.id===cfg.account));
+  const matching = candidates.filter(a=>a.type==='fop');
+  if (!matching.length && candidates.length) throw new Problem('business_account_required',409);
   requireThat(matching.length===1 && /^[a-zA-Z0-9_-]{4,120}$/.test(matching[0]?.id || ''),
     matching.length>1?'ambiguous_account':'account_or_currency_mismatch',409);
   return {id:matching[0].id,webhook:info.webHookUrl};
@@ -165,7 +171,7 @@ export function reconcile(rows, job, env, now = Date.now()) {
     if (!comment.includes(job.reference)) continue;
     if (comment !== job.reference) { reason='ambiguous_reference'; continue; }
     if (tx.hold === true) { reason='unsettled_transfer'; continue; }
-    if (tx.hold !== false || typeof tx.id!=='string' || !/^[\w-]{1,160}$/.test(tx.id) ||
+    if (tx.hold !== false || !validTransactionId(tx.id) ||
         !Number.isSafeInteger(tx.amount) || tx.amount<=0 ||
         !Number.isSafeInteger(tx.time) || tx.time<start || tx.time>end ||
         !units[job.currency] || tx.currencyCode !== units[job.currency] ||
