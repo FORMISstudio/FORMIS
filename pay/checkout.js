@@ -273,7 +273,7 @@
     return wrap;
   }
 
-  function certificateFields(form, submit, error, limit) {
+  function certificateFields(form, submit, error, limit, due) {
     const rows = make('div', 'certs');
     const total = make('p', 'hint');
     const add = button(t('Add another certificate'), 'btn btn--ghost');
@@ -281,7 +281,9 @@
     consent.type='checkbox';
     consent.required=true;
     const label=make('label','hint');
-    label.append(consent,' I own these codes and authorize FORMIS to check the face value on Donatov.net through a cloud browser without redeeming them.');
+    label.append(consent,due
+      ? ' I own these cards and authorize FORMIS to redeem them on the studio’s Donatov.net account for this order. Each activation is final.'
+      : ' I own these codes and authorize FORMIS to check the face value on Donatov.net through a cloud browser without redeeming them.');
     consent.addEventListener('change',update);
 
     function entries() {
@@ -294,12 +296,14 @@
 
     function update() {
       const items = entries();
-      const sum = items.reduce((cents, item) => cents + Math.round(item.amount * 100), 0) / 100;
-      total.textContent = 'Declared total · '+sum+' DCoin';
+      const sum = items.reduce((cents, item) => cents + Math.round(item.amount * 100), 0);
+      total.textContent = due ? 'Entered '+sum/100+' of '+due/100+' DCoin'
+        + (sum<due ? ' · '+(due-sum)/100+' remaining' : sum>due ? ' · '+(sum-due)/100+' over' : ' · Total matches')
+        : 'Declared total · '+sum/100+' DCoin';
       const duplicate=new Set(items.map(item=>item.code.toUpperCase()).filter(Boolean)).size<items.filter(item=>item.code).length;
       error.hidden=!duplicate;
       error.textContent=duplicate?'Remove duplicate codes.':'';
-      submit.disabled = !consent.checked || duplicate || items.some(item=>!item.code || item.amount<=0);
+      submit.disabled = !consent.checked || duplicate || (!!due && due!==sum) || items.some(item=>!item.code || item.amount<=0);
       add.disabled = rows.children.length >= limit;
     }
 
@@ -323,20 +327,27 @@
       remove.setAttribute('aria-label', t('Remove certificate'));
 
       remove.addEventListener('click', () => {
-        if (rows.children.length > 1) row.remove();
+        if (rows.children.length > 1) {
+          row.remove();
+          consent.checked=false;
+        }
         update();
       });
 
       row.append(code, amount, remove);
-      row.addEventListener('input', update);
+      row.addEventListener('input', () => {
+        consent.checked=false;
+        update();
+      });
       rows.append(row);
+      consent.checked=false;
       update();
     }
 
     add.addEventListener('click', addRow);
     form.append(make('p', 'label', 'DCard code and face value in DCoin'), rows, total, add, label, error, submit);
     addRow();
-    return entries;
+    return () => ({items:entries(),consent:consent.checked && due ? 'redeem-v1' : undefined});
   }
 
   // A slower write from a previous tab must never overwrite the current selection.
@@ -357,16 +368,16 @@
     const cert = kind === 'cert';
     const form = make('form', 'field');
     const error = noticeNode('', 'notice--error');
-    const label = ticket ? (cert ? 'Request DCard check' : "I've paid") : t('I have paid');
+    const label = ticket ? (cert ? (ticket.dcardDue ? 'Redeem for '+ticket.dcardDue/100+' DCoin' : 'Request DCard check') : "I've paid") : t('I have paid');
     const submit = make('button', 'btn', label);
     submit.type = 'submit';
-    const entries = cert ? certificateFields(form, submit, error, 10) : () => [];
+    const entries = cert ? certificateFields(form, submit, error, 10, ticket.dcardDue) : () => ({});
     if (!cert) form.append(submit, error);
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (body.inert || submit.disabled || !form.isConnected) return;
-      const items = cert ? entries() : undefined;
+      const { items, consent } = entries();
       error.hidden = true;
       body.inert = true;
       body.setAttribute('aria-busy', 'true');
@@ -374,7 +385,7 @@
       submit.textContent = t('Sending…');
       if (ticket) {
         form.reset();
-        return window.FormisVerification.submit(slug, ticket, items);
+        return window.FormisVerification.submit(slug, ticket, items, consent);
       }
       try {
         await report();
@@ -461,7 +472,10 @@
     } else body.append(detailBlock(t('Payment reference (order number)'), id));
 
     if (kind === 'cert') {
-      body.append(noticeNode('A DCard check does not pay for this order. No codes will be redeemed. Do not purchase a card for this check.'));
+      if(ticket.dcardDue) {
+        body.append(detailBlock('Required for this payment',ticket.dcardDue/100+' DCoin'),
+          noticeNode('1 RUB = 1 DCoin. FORMIS will verify and redeem each card in order. If one fails, earlier cards may already be redeemed. Contact support before trying again.'));
+      } else body.append(noticeNode('A DCard check does not pay for this order. No codes will be redeemed. Do not purchase a card for this check.'));
     } else if (url) {
       const link = make('a', 'btn', kind === 'cert' ? t('Open gift card shop') : t('Open payment page'));
       link.href = url.href;

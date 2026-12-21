@@ -53,7 +53,8 @@
     const { order, method, received, currency, confirmedAt } = receipt;
     const money = new Intl.NumberFormat('en', {style:'currency',currency}).format(received/100);
     const rows = [['Order ID', order], ['Payment method',method]];
-    if (received || status==='PAID') rows.push(['Amount received',money]);
+    if (receipt.dcardDue) rows.push(['DCard credit',receipt.dcardReceived/100+' of '+receipt.dcardDue/100+' DCoin']);
+    else if (received || status==='PAID') rows.push(['Amount received',money]);
     rows.push(['Verification status',status.toLowerCase().replaceAll('_',' ')]);
     if (confirmedAt) rows.push(['Confirmed',new Date(confirmedAt).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'})]);
     const list = make('dl','verify-data');
@@ -89,7 +90,7 @@
         const fresh=await request('status',identity);
         if (!body.isConnected) return;
         count++;
-        receipt={...fresh,certificate:receipt.certificate};
+        receipt={...fresh,certificate:fresh.certificate || receipt.certificate};
         render(false);
       } catch {
         if (body.isConnected) render(true);
@@ -99,11 +100,15 @@
       const {status,received,checking} = receipt;
       const pending = active.has(status);
       const delayed = status==='VERIFYING' && (count>=3 || offline);
-      const key = [status,received,checking,delayed,offline].join('.');
+      const key = [status,received,receipt.dcardReceived,checking,delayed,offline].join('.');
       if (pending && count<60) timer=setTimeout(refresh,count<5?5000:30000);
       if (key===previous) return;
       previous=key;
-      const [title,message] = receipt.certificate && status==='MANUAL_REVIEW'
+      const [title,message] = receipt.dcardDue && status==='VERIFYING'
+        ? ['Verifying your DCards','We’ll check each card and redeem it on the FORMIS account. You can close this page and come back later.']
+        : receipt.dcardDue && status==='MANUAL_REVIEW'
+        ? ['DCard review required','A card may already be redeemed. Contact support with your order ID before making another payment.']
+        : receipt.certificate && status==='MANUAL_REVIEW'
         ? ['DCard review requested','Your request is in the review queue. The check does not redeem your cards or confirm payment.']
         : delayed ? ['Awaiting payment confirmation',
         'We’re still checking your payment. You can safely close this page and return later.'] : copy[status];
@@ -116,6 +121,7 @@
       if (pending) {
         const progress=make('ol','verify-progress');
         const progressText=status==='PROCESSING' ? 'Confirming your order' :
+          receipt.dcardDue ? 'Checking card values and wallet credit' :
           status==='PARTIALLY_PAID' ? 'Checking the remaining balance' :
           checking ? 'Checking for a matching transaction' : 'Waiting for a provider check';
         const done=make('li','is-done','Payment request received');
@@ -135,16 +141,18 @@
     }
     render(false);
   }
-  async function submit(slug, ticket, items) {
+  async function submit(slug, ticket, items, authorization) {
     const identity={id:ticket.id,order:ticket.order};
     remember(slug,ticket);
     pendingMessage('Verifying your payment','Submitting your payment request…');
     try {
-      const result=await request('submit',{...identity,items,previewConsent:items?true:undefined});
+      if(ticket.dcardDue && authorization!=='redeem-v1') throw new Error('dcard_unavailable');
+      const consent=items ? (ticket.dcardDue ? {consent:authorization,dcardDue:ticket.dcardDue} : {previewConsent:true}) : {};
+      const result=await request('submit',{...identity,items,...consent});
       show(slug,{...result,certificate:!!items});
     } catch (error) {
       if (error.message==='dcard_unavailable') {
-        pendingMessage('DCard checks unavailable','Please contact support. No code was submitted to Donatov.net.');
+        pendingMessage('DCard service unavailable','Refresh the order to check the current payment options. Contact support if you already submitted a code.');
         return;
       }
       if (['duplicate_certificate','invalid_certificate','invalid_items','invalid_amount'].includes(error.message)) {

@@ -235,12 +235,13 @@ export async function notify(event,cfg,env,http) {
   const r=event.receipt;
   const data={id:event.id,type:'payment.'+event.event.toLowerCase(),tenant:event.tenant,order:r.order,
     phase:r.phase,amountMinor:r.received,currency:r.currency,source:r.source,confirmedAt:r.confirmedAt};
+  if(r.dcardDue) data.dcardReceivedMinor=r.dcardReceived;
   let url, body, headers={'Content-Type':'application/json'};
   if(event.channel==='telegram') {
     requireThat(/^-?\d+$/.test(String(cfg?.telegramChatId)) && env.TELEGRAM_BOT_TOKEN,'telegram_unconfigured');
     url='https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/sendMessage';
     body=JSON.stringify({chat_id:cfg.telegramChatId,text:['FORMIS Pay',event.event,r.order,r.phase,
-      (r.received/100).toFixed(2)+' '+r.currency,'Account '+event.tenant].join(' · ')});
+      r.dcardDue ? (r.dcardReceived/100)+' DCoin' : (r.received/100).toFixed(2)+' '+r.currency,'Account '+event.tenant].join(' · ')});
   } else {
     // URLs come exclusively from the operator's encrypted deployment settings.
     url=new URL(cfg.webhook);

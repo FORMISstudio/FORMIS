@@ -1,6 +1,6 @@
 import { allowsCountry, binding, bridge, cents, checkAccount, studioConnection, equal, mac, monoGet, notify,
   Problem, reconcile, requireThat, sealItems, txHash, validTransactionId } from './_lib/providers.mjs';
-import { dcardPanel, dcardReady, manageDcard, checkNextDcard } from './_lib/dcard.mjs';
+import { dcardPanel, dcardReady, manageDcard, checkNextDcard, redeemEnabled } from './_lib/dcard.mjs';
 
 const orderPattern = /^[A-Z0-9][A-Z0-9-]{2,31}$/;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -70,7 +70,14 @@ async function prepare(a, ctx) {
   const selection={order,slug,country,method};
   const quote=(await bridge('quote',selection,env,http)).quote;
   allow(quote?.tenant==='studio' && ['full','deposit','final'].includes(quote.phase));
-  if (quote.kind==='cert' && !await dcardReady(ctx)) return {certificateHold:true};
+  if (quote.kind==='cert') {
+    if(method!=='cert' || !await dcardReady(ctx)) return {certificateHold:true};
+    if(redeemEnabled(env)) {
+      if(quote.currency!=='RUB' || quote.dcardDue!==quote.due || !Number.isSafeInteger(quote.dcardDue)
+        || quote.dcardDue<=0 || quote.dcardDue>999999999999)
+        return {certificateHold:true};
+    } else delete quote.dcardDue;
+  }
   requireThat(Number.isSafeInteger(quote.due) && quote.due>0 && quote.phase===a.phase &&
     quote.currency===a.currency && quote.due===cents(a.due),'quote_changed',409);
   const cfg=map[quote.tenant];
@@ -80,6 +87,8 @@ async function prepare(a, ctx) {
   if (method==='card' && !await automaticReady(ctx,bank)) return {bankUnavailable:true};
   const receipt=await rpc('prepare',{...selection,quote,tenant:quote.tenant,binding:bank});
   allow(receipt);
+  if(!receipt.submitted && quote.kind==='cert' && redeemEnabled(env) && receipt.dcardDue!==quote.dcardDue)
+    return {certificateHold:true};
   return receipt;
 }
 
@@ -192,8 +201,14 @@ export async function processJob(j,ctx) {
     if(j.decision==='bank' && (j.enabled===false || binding(cfg,env)!==j.binding)) return manual('binding_changed');
     let applied;
     if(j.tenant==='studio') {
+      const credit={};
+      if(j.kind==='cert') {
+        requireThat(j.decision==='dcard' && j.dcard_consent_at && j.dcard_due>0 &&
+          j.dcard_received===j.dcard_due && j.received===0,'studio_unconfirmed',409);
+        credit.dcardReceived=j.dcard_received;
+      }
       const result=await bridge('apply',{order:j.number,key:j.order_key,id:j.id,version:j.version,
-        currency:j.currency,phase:j.phase,due:j.due,method:j.method,country:j.country},env,http);
+        currency:j.currency,phase:j.phase,due:j.due,method:j.method,country:j.country,...credit},env,http);
       requireThat(result.applied===j.id,'studio_unconfirmed',409);
       applied=result.applied;
     }
@@ -267,8 +282,17 @@ export function createApi(env, http=fetch, db=database) {
         uuid.test(a.id) && orderPattern.test(a.order));
       const payload={id:a.id,order:a.order};
       if(!poll && a.items!==undefined) {
-        requireThat(a.previewConsent===true && await dcardReady(ctx),'dcard_unavailable',409);
+        const redeem=redeemEnabled(env);
+        requireThat(redeem ? a.consent==='redeem-v1' && a.previewConsent===undefined :
+          a.previewConsent===true && a.consent===undefined,'dcard_unavailable',409);
         payload.certs=sealItems(a.items,a.id,env);
+        requireThat(await dcardReady(ctx,payload.certs.length),'dcard_unavailable',409);
+        if(redeem) {
+          requireThat(Number.isSafeInteger(a.dcardDue) && payload.certs.reduce((sum,c)=>sum+c.amount,0)===a.dcardDue,
+            'invalid_amount');
+          payload.consent='redeem-v1';
+          payload.dcardDue=a.dcardDue;
+        }
       }
       const result=await ctx.rpc(a.op,payload);
       allow(result);

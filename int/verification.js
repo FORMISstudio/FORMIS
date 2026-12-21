@@ -19,9 +19,13 @@
     unconfigured:'This integration needs server configuration.',
     dcard_cloud:'Cloud browser unavailable. Check Browser Run permissions, then refresh.',
     dcard_busy:'A check or sign-in is in progress. Try again in a minute.',
+    dcard_activating:'Activation already started. Wait for the result before disconnecting.',
     dcard_quota:'Browser time is limited today. Try again after the daily reset.',
-    dcard_layout:'The DCard code field and Continue button were not found. No code was submitted.',
-    dcard_sign_in:'Sign in again. Open the empty DCard code form in Live View before saving.',
+    dcard_layout:'No unique DCard field found. Open the card code form in the same Live View and click Save session again.',
+    dcard_clear_field:'Clear the DCard field. Leave the grey example in place, then click Save session again.',
+    dcard_tabs:'Keep only one DCard activation tab open in Live View, then click Save session again.',
+    dcard_challenge:'Complete the security check yourself in the same Live View, then click Save session again.',
+    dcard_sign_in:'Finish signing in and open DCard → Activate in the same Live View. Leave the code field empty and click Save session again.',
     dcard_expired:'The login window closed. Refresh and start a new sign-in.',
     dcard_scheduler:'Check the verification schedule and shared secret in Supabase.',
     transaction_required:'Enter the transaction ID from the provider statement.'
@@ -105,7 +109,9 @@
         }));
       }
       const dc=typeof cap.dcard==='object' && cap.dcard || {status:'Update the verification API'};
-      const gift=service('Donatov.net · DCard',dc.status,'Preview only. Codes are never redeemed.');
+      const gift=service('Donatov.net · DCard',dc.status,dc.redeem
+        ? 'New RUB orders only. Cards are redeemed into the signed-in wallet after customer consent. 1 RUB = 1 DCoin.'
+        : dc.enabled ? 'Preview only. Codes are never redeemed.' : 'DCard service paused.');
       const cloud=service('Cloudflare Browser Run',dc.login?'Waiting for sign-in':dc.ready?'On demand':'Idle',
         (dc.seconds || 0)+' / 550 s reserved by FORMIS today');
       if(dc.status==='Setup required') {
@@ -129,7 +135,7 @@
         link.href='https://dash.cloudflare.com/';
         link.target='_blank';
         link.rel='noopener noreferrer';
-        cloud.append(link,make('p','hint','Browser Run → Live Sessions → Open. Sign in to Donatov and leave the DCard code field empty. Return here within 2 minutes.'));
+        cloud.append(link,make('p','hint','Browser Run → Live Sessions → Open. Sign in, open DCard → Activate and leave the code field empty. Do not click Continue. Return here within 2 minutes.'));
         gift.append(button('Save session','link-btn',()=>run('dcard',{action:'save'})));
       }
       if(dc.ready || dc.login || dc.result) gift.append(button('Disconnect','link-btn',()=>{
@@ -168,17 +174,23 @@
       const title=make('div','item__head');
       title.append(make('strong','mono',job.order),make('span','status',job.status.replaceAll('_',' ')));
       card.append(title,make('p','',job.method+' · '+job.phase+' · '+money(job.due,job.currency)),
-        make('p','hint','Received '+money(job.received,job.currency)+' · '+date(job.time)));
+        make('p','hint',(job.dcardDue ? 'Credited '+job.dcardReceived/100+' of '+job.dcardDue/100+' DCoin'
+          : 'Received '+money(job.received,job.currency))+' · '+date(job.time)));
       if(job.kind==='cert') {
-        card.append(make('p','hint','No redemption or money received. Preview results can change.'));
+        if(!job.dcardDue) card.append(make('p','hint','Preview only. No redemption or money received.'));
+        if(job.dcardDue && job.status==='MANUAL_REVIEW')
+          card.append(make('p','hint','Check the wallet history before resolving this case. Never submit these codes again.'));
         const labels={PREVIEW:'Face value shown',AMOUNT_MISMATCH:'Different face value',
+          REDEEMED:'Redeemed',ORDER_CHANGED:'Order changed before activation',
+          WALLET_UNAVAILABLE:'Could not read the wallet. Activation skipped',
           UNKNOWN:'Inconclusive · do not retry automatically',CHALLENGE:'Human verification required',
           USED:'Already used',INVALID:'Invalid code',EXPIRED:'Expired',SIGN_IN_REQUIRED:'Sign in again',
           LAYOUT_CHANGED:'Page changed',QUOTA:'Browser limit',CHECKING:'Checking',QUEUED:'Queued'};
         cards.forEach((item,i)=>{
           const amount=item.face==null?'':' · '+(item.face/100)+' DCoin';
           const expected=item.outcome==='AMOUNT_MISMATCH'?' (declared '+(item.claimed/100)+')':'';
-          card.append(make('p','', 'DCard '+(i+1)+' · '+(labels[item.outcome]||'Not checked')+amount+expected));
+          const balance=item.before==null?'':' · Wallet '+item.before/100+' → '+(item.after==null?'?':item.after/100)+' DCoin';
+          card.append(make('p','', 'DCard '+(i+1)+' · '+(labels[item.outcome]||'Not checked')+amount+expected+balance));
         });
       }
       if(job.reason) card.append(make('p','hint',job.reason.replaceAll('_',' ')));
@@ -189,7 +201,7 @@
       for(const delivery of job.delivery || []) timeline.append(make('p','hint',
         delivery.channel+' · '+(delivery.sent?'Delivered':delivery.error||'Queued')));
       card.append(timeline);
-      if(['PAID','FAILED','PROCESSING'].includes(job.status)) return card;
+      if(['PAID','FAILED','PROCESSING'].includes(job.status) || (job.dcardDue && job.status==='VERIFYING')) return card;
       const actions=make('div','form__actions');
       const review=(action,fields={})=>run('review',{id:job.id,action,...fields});
       if(job.source) {
@@ -225,8 +237,9 @@
         });
         actions.append(button('Review payment','btn btn--sm',()=>{confirm.hidden=!confirm.hidden;}));
       }
-      actions.append(button('Reject','btn btn--ghost btn--sm',()=>{
-        if(window.confirm('Reject this request and leave the order unpaid?')) review('reject');
+      actions.append(button(job.dcardDue?'Close after review':'Reject','btn btn--ghost btn--sm',()=>{
+        if(window.confirm(job.dcardDue ? 'Have you checked the wallet and resolved any partial or uncertain credit? Closing leaves the order unpaid and does not reverse activations.' :
+          'Reject this request and leave the order unpaid?')) review('reject');
       }));
       card.append(actions,confirm);
       return card;
