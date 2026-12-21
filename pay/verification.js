@@ -72,6 +72,11 @@
   }
   function show(slug, receipt) {
     remember(slug,receipt);
+    if(receipt.certificate) {
+      try { sessionStorage.setItem('formis.dcard.'+receipt.id,'1'); } catch {}
+    } else {
+      try { receipt.certificate=sessionStorage.getItem('formis.dcard.'+receipt.id)==='1'; } catch {}
+    }
     document.getElementById('summary').replaceChildren();
     const body = make('div','panel__body verify');
     const identity = {id:receipt.id,order:receipt.order};
@@ -84,7 +89,7 @@
         const fresh=await request('status',identity);
         if (!body.isConnected) return;
         count++;
-        receipt=fresh;
+        receipt={...fresh,certificate:receipt.certificate};
         render(false);
       } catch {
         if (body.isConnected) render(true);
@@ -98,7 +103,9 @@
       if (pending && count<60) timer=setTimeout(refresh,count<5?5000:30000);
       if (key===previous) return;
       previous=key;
-      const [title,message] = delayed ? ['Awaiting payment confirmation',
+      const [title,message] = receipt.certificate && status==='MANUAL_REVIEW'
+        ? ['DCard review requested','Your request is in the review queue. The check does not redeem your cards or confirm payment.']
+        : delayed ? ['Awaiting payment confirmation',
         'We’re still checking your payment. You can safely close this page and return later.'] : copy[status];
       const mark=make('div','verify-mark');
       mark.append(icon(status==='PAID'?'check':pending?'clock':'help'));
@@ -133,9 +140,14 @@
     remember(slug,ticket);
     pendingMessage('Verifying your payment','Submitting your payment request…');
     try {
-      show(slug,await request('submit',{...identity,items}));
+      const result=await request('submit',{...identity,items,previewConsent:items?true:undefined});
+      show(slug,{...result,certificate:!!items});
     } catch (error) {
-      if (['duplicate_certificate','invalid_certificate','invalid_items'].includes(error.message)) {
+      if (error.message==='dcard_unavailable') {
+        pendingMessage('DCard checks unavailable','Please contact support. No code was submitted to Donatov.net.');
+        return;
+      }
+      if (['duplicate_certificate','invalid_certificate','invalid_items','invalid_amount'].includes(error.message)) {
         pendingMessage('Check your certificates','Check the format and remove duplicate codes. No certificates were activated.',()=>location.reload());
         return;
       }

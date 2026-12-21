@@ -273,11 +273,16 @@
     return wrap;
   }
 
-  function certificateFields(form, submit, error, plan, limit) {
-    const money = value => window.PayUI.formatMoney(value, plan.currency);
+  function certificateFields(form, submit, error, limit) {
     const rows = make('div', 'certs');
     const total = make('p', 'hint');
     const add = button(t('Add another certificate'), 'btn btn--ghost');
+    const consent=make('input');
+    consent.type='checkbox';
+    consent.required=true;
+    const label=make('label','hint');
+    label.append(consent,' I own these codes and authorize FORMIS to check the face value on Donatov.net through a cloud browser without redeeming them.');
+    consent.addEventListener('change',update);
 
     function entries() {
       return [...rows.children].map((row) => {
@@ -290,8 +295,11 @@
     function update() {
       const items = entries();
       const sum = items.reduce((cents, item) => cents + Math.round(item.amount * 100), 0) / 100;
-      total.textContent = t('Entered: {sum} of {due}', { sum: money(sum), due: money(plan.due) });
-      submit.disabled = sum < plan.due || items.some((item) => !item.code || item.amount <= 0);
+      total.textContent = 'Declared total · '+sum+' DCoin';
+      const duplicate=new Set(items.map(item=>item.code.toUpperCase()).filter(Boolean)).size<items.filter(item=>item.code).length;
+      error.hidden=!duplicate;
+      error.textContent=duplicate?'Remove duplicate codes.':'';
+      submit.disabled = !consent.checked || duplicate || items.some(item=>!item.code || item.amount<=0);
       add.disabled = rows.children.length >= limit;
     }
 
@@ -303,11 +311,12 @@
       const remove = button('×', 'certs__remove');
 
       code.placeholder = t('Certificate code');
+      code.type='password';
       code.maxLength = 200;
       code.autocomplete = 'off';
       code.spellcheck = false;
       code.setAttribute('aria-label', t('Certificate code'));
-      amount.placeholder = plan.currency;
+      amount.placeholder = 'DCoin';
       amount.inputMode = 'decimal';
       amount.maxLength = 12;
       amount.setAttribute('aria-label', t('Certificate amount'));
@@ -325,7 +334,7 @@
     }
 
     add.addEventListener('click', addRow);
-    form.append(make('p', 'label', t('Certificates (code and amount)')), rows, total, add, error, submit);
+    form.append(make('p', 'label', 'DCard code and face value in DCoin'), rows, total, add, label, error, submit);
     addRow();
     return entries;
   }
@@ -348,10 +357,10 @@
     const cert = kind === 'cert';
     const form = make('form', 'field');
     const error = noticeNode('', 'notice--error');
-    const label = ticket ? (cert ? 'Submit certificates' : "I've paid") : t('I have paid');
+    const label = ticket ? (cert ? 'Request DCard check' : "I've paid") : t('I have paid');
     const submit = make('button', 'btn', label);
     submit.type = 'submit';
-    const entries = cert ? certificateFields(form, submit, error, state.plan, 10) : () => [];
+    const entries = cert ? certificateFields(form, submit, error, 10) : () => [];
     if (!cert) form.append(submit, error);
 
     form.addEventListener('submit', async (event) => {
@@ -452,7 +461,7 @@
     } else body.append(detailBlock(t('Payment reference (order number)'), id));
 
     if (kind === 'cert') {
-      body.append(noticeNode('Certificates are reviewed separately. Submitting a code does not confirm a cash payment. Do not purchase a DCard for this order.'));
+      body.append(noticeNode('A DCard check does not pay for this order. No codes will be redeemed. Do not purchase a card for this check.'));
     } else if (url) {
       const link = make('a', 'btn', kind === 'cert' ? t('Open gift card shop') : t('Open payment page'));
       link.href = url.href;

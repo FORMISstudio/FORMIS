@@ -21,22 +21,36 @@ export function cents(value) {
   requireThat(/^\d{1,10}(?:[.]\d{1,2})?$/.test(String(value)) && Number(value)>0, 'invalid_amount');
   return Math.round(Number(value) * 100);
 }
-export function sealItems(items, job, env) {
-  requireThat(Array.isArray(items) && items.length >= 1 && items.length <= 10, 'invalid_items');
+function certificateKey(env) {
   const key = Buffer.from(env.CERTIFICATE_KEY || '', 'base64');
   requireThat(key.length === 32, 'missing_key', 503);
+  return key;
+}
+export function sealPrivate(value,purpose,env) {
+  const iv=randomBytes(12);
+  const cipher=createCipheriv('aes-256-gcm',certificateKey(env),iv);
+  cipher.setAAD(Buffer.from(purpose));
+  const body=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);
+  return [iv,body,cipher.getAuthTag()].map(part=>part.toString('base64url')).join('.');
+}
+export function openPrivate(sealed,purpose,env) {
+  const [iv,body,tag]=sealed.split('.').map(part=>Buffer.from(part,'base64url'));
+  requireThat(iv.length===12 && tag.length===16,'invalid_record');
+  const decipher=createDecipheriv('aes-256-gcm',certificateKey(env),iv);
+  decipher.setAAD(Buffer.from(purpose));
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(body),decipher.final()]).toString('utf8');
+}
+export function sealItems(items, job, env) {
+  requireThat(Array.isArray(items) && items.length >= 1 && items.length <= 10, 'invalid_items');
   const seen = new Set();
   return items.map(item => {
     const code = typeof item?.code === 'string' ? item.code.trim() : '';
-    requireThat(/^[\x21-\x7e]{4,200}$/.test(code), 'invalid_certificate');
+    requireThat(/^[\x21-\x7e]{4,200}$/.test(code) && !code.includes('://'), 'invalid_certificate');
     const hash = mac(env.MATCH_KEY, 'certificate/' + code.toUpperCase());
     requireThat(!seen.has(hash), 'duplicate_certificate');
     seen.add(hash);
-    const iv = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', key, iv);
-    cipher.setAAD(Buffer.from(job + '/' + hash));
-    const body = Buffer.concat([cipher.update(code, 'utf8'), cipher.final()]);
-    const sealed = [iv, body, cipher.getAuthTag()].map(part => part.toString('base64url')).join('.');
+    const sealed=sealPrivate(code,job+'/'+hash,env);
     return { hash, sealed, amount: cents(item.amount) };
   });
 }

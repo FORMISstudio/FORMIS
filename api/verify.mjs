@@ -1,5 +1,6 @@
 import { allowsCountry, binding, bridge, cents, checkAccount, studioConnection, equal, mac, monoGet, notify,
   Problem, reconcile, requireThat, sealItems, txHash, validTransactionId } from './_lib/providers.mjs';
+import { dcardPanel, dcardReady, manageDcard, checkNextDcard } from './_lib/dcard.mjs';
 
 const orderPattern = /^[A-Z0-9][A-Z0-9-]{2,31}$/;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -39,6 +40,7 @@ function database(env,http) {
   }
   return {
     rpc:(op,a={})=>call('/rest/v1/rpc/formis_verify',{headers,method:'POST',body:JSON.stringify({op,a})}),
+    dcard:(op,a)=>call('/rest/v1/rpc/formis_dcard',{headers,method:'POST',body:JSON.stringify({op,a})}),
     studioActive:(bank,proof)=>call('/rest/v1/rpc/formis_studio_ready',{
       headers,method:'POST',body:JSON.stringify({expected_binding:bank,proof})
     }),
@@ -68,7 +70,7 @@ async function prepare(a, ctx) {
   const selection={order,slug,country,method};
   const quote=(await bridge('quote',selection,env,http)).quote;
   allow(quote?.tenant==='studio' && ['full','deposit','final'].includes(quote.phase));
-  if (quote.kind==='cert' && env.CERTIFICATE_REVIEW!=='true') return {certificateHold:true};
+  if (quote.kind==='cert' && !await dcardReady(ctx)) return {certificateHold:true};
   requireThat(Number.isSafeInteger(quote.due) && quote.due>0 && quote.phase===a.phase &&
     quote.currency===a.currency && quote.due===cents(a.due),'quote_changed',409);
   const cfg=map[quote.tenant];
@@ -95,7 +97,9 @@ async function admin(a,request,ctx) {
   const studioReady=!!(env.STUDIO_BRIDGE_URL && env.STUDIO_BRIDGE_SECRET?.length>=32);
   const telegram=Boolean(cfg.telegramChatId && env.TELEGRAM_BOT_TOKEN);
   const callbacks=Boolean(cfg.webhook && cfg.webhookSecret?.length>=32);
-  if(a.op==='probe' || a.op==='registerWebhook') {
+  if(a.op==='dcard') {
+    await manageDcard(ctx,actor,a.action);
+  } else if(a.op==='probe' || a.op==='registerWebhook') {
     requireThat(configured,'unconfigured',409);
     requireThat(await ctx.limit('probe/studio',1,65),'bank_limit',429);
     if(a.op==='registerWebhook') {
@@ -145,8 +149,9 @@ async function admin(a,request,ctx) {
     data.settings.enabled=false;
   }
   const automaticActive=studioReady && data.settings.enabled && await automaticReady(ctx,bank);
+  const dcard=await dcardPanel(ctx,actor);
   return {...data,capabilities:{bank:configured,personalUsd:cfg.accountType==='personal',telegram,callbacks,studioReady,automaticActive,
-    dailyLimit:dailyLimit(cfg),dcard:'Policy hold', browser:'Off',browserSeconds:0,freeDailySeconds:600}};
+    dailyLimit:dailyLimit(cfg),dcard}};
 }
 
 function dailyLimit(cfg) {
@@ -204,6 +209,7 @@ export async function processJob(j,ctx) {
 async function drain(ctx) {
   const j=await ctx.rpc('claim');
   if(j) await processJob(j,ctx);
+  else await checkNextDcard(ctx);
   const event=await ctx.rpc('delivery');
   if(event?.tenant==='studio') {
     let error;
@@ -255,13 +261,13 @@ export function createApi(env, http=fetch, db=database) {
       const poll=a.op==='status';
       requireThat(await ctx.limit((poll?'status/':'write/')+ip.split(',')[0],poll?80:32,60),'rate_limited',429);
       if (!poll && a.op!=='submit') await loadAccount();
-      if(['dashboard','settings','probe','registerWebhook','review'].includes(a.op)) return reply(await admin(a,request,ctx));
+      if(['dashboard','settings','probe','registerWebhook','review','dcard'].includes(a.op)) return reply(await admin(a,request,ctx));
       if(a.op==='prepare') return reply(await prepare(a,ctx));
       requireThat(['submit','status'].includes(a.op) && typeof a.id==='string' && typeof a.order==='string' &&
         uuid.test(a.id) && orderPattern.test(a.order));
       const payload={id:a.id,order:a.order};
       if(!poll && a.items!==undefined) {
-        requireThat(env.CERTIFICATE_REVIEW==='true','disabled',403);
+        requireThat(a.previewConsent===true && await dcardReady(ctx),'dcard_unavailable',409);
         payload.certs=sealItems(a.items,a.id,env);
       }
       const result=await ctx.rpc(a.op,payload);
