@@ -1,11 +1,19 @@
 import { mac, openPrivate, sealPrivate, requireThat, Problem } from './providers.mjs';
 import { cloudBrowser } from './dcard-browser.mjs';
 
-function configured(env) {
-  return env.CERTIFICATE_REVIEW==='true' &&
-    /^[0-9a-f]{32}$/i.test(env.CF_ACCOUNT_ID || '') && !!env.CF_BROWSER_TOKEN?.trim() &&
-    Buffer.from(env.CERTIFICATE_KEY || '', 'base64').length===32 &&
-    (env.CRON_SECRET || '').length>=32;
+// Only the authenticated studio dashboard receives these fixed messages.
+// Never include environment values or provider responses.
+function setupIssues(env) {
+  const issues=[];
+  if(env.CERTIFICATE_REVIEW?.trim()!=='true') issues.push('Set CERTIFICATE_REVIEW to true.');
+  if(!/^[0-9a-f]{32}$/i.test(env.CF_ACCOUNT_ID?.trim() || ''))
+    issues.push('CF_ACCOUNT_ID needs the 32-character Cloudflare account ID.');
+  if(!env.CF_BROWSER_TOKEN?.trim()) issues.push('Add CF_BROWSER_TOKEN.');
+  if(!env.CERTIFICATE_KEY?.trim()) issues.push('Add CERTIFICATE_KEY.');
+  else if(Buffer.from(env.CERTIFICATE_KEY,'base64').length!==32)
+    issues.push('CERTIFICATE_KEY must decode to 32 bytes from Base64.');
+  if((env.CRON_SECRET || '').length<32) issues.push('CRON_SECRET needs at least 32 characters and must match Vault.');
+  return issues;
 }
 function rpc(ctx,op,fields={}) {
   return ctx.dcard(op,{...fields,url:ctx.env.FORMIS_ORIGIN+'/api/verify',
@@ -13,11 +21,12 @@ function rpc(ctx,op,fields={}) {
 }
 
 export async function dcardReady(ctx) {
-  if(!configured(ctx.env)) return false;
+  if(setupIssues(ctx.env).length) return false;
   try { return await rpc(ctx,'ready')===true; } catch { return false; }
 }
 export async function dcardPanel(ctx,actor) {
-  if(!configured(ctx.env)) return {status:'Setup required'};
+  const issues=setupIssues(ctx.env);
+  if(issues.length) return {status:'Setup required',issues};
   try {
     const panel=await rpc(ctx,'panel',{actor});
     if (!panel) return {status:'Access denied'};
@@ -31,7 +40,7 @@ export async function dcardPanel(ctx,actor) {
 // Called only after the existing studio dashboard has authenticated the admin.
 export async function manageDcard(ctx,actor,action) {
   const {env}=ctx;
-  requireThat(configured(env),'dcard_unconfigured',409);
+  requireThat(!setupIssues(env).length,'dcard_unconfigured',409);
   const browser=ctx.browser || cloudBrowser(env,ctx.http);
   if(action==='forget') {
     const saved=await rpc(ctx,'forget',{actor});
@@ -73,7 +82,7 @@ export async function manageDcard(ctx,actor,action) {
 
 export async function checkNextDcard(ctx) {
   const {env}=ctx;
-  if(!configured(env)) return;
+  if(setupIssues(env).length) return;
   const item=await rpc(ctx,'claim',{enabled:true});
   if(!item) return;
   const {id,lease,version}=item;

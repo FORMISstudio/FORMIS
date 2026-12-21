@@ -108,8 +108,8 @@ async function ownState(context) {
 }
 
 export function cloudBrowser(env,http) {
-  const base='https://api.cloudflare.com/client/v4/accounts/'+env.CF_ACCOUNT_ID+'/browser-run/devtools/browser';
-  const headers={Authorization:'Bearer '+env.CF_BROWSER_TOKEN};
+  const base='https://api.cloudflare.com/client/v4/accounts/'+env.CF_ACCOUNT_ID.trim()+'/browser-run/devtools/browser';
+  const headers={Authorization:'Bearer '+env.CF_BROWSER_TOKEN.trim()};
   const path=id=>{
     if(!/^[a-zA-Z0-9_-]{8,100}$/.test(id)) throw new Error('session');
     return '/'+id;

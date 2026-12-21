@@ -104,12 +104,23 @@
           }
         }));
       }
-      const dc=typeof cap.dcard==='object' && cap.dcard || {status:'Setup required'};
+      const dc=typeof cap.dcard==='object' && cap.dcard || {status:'Update the verification API'};
       const gift=service('Donatov.net · DCard',dc.status,'Preview only. Codes are never redeemed.');
       const cloud=service('Cloudflare Browser Run',dc.login?'Waiting for sign-in':dc.ready?'On demand':'Idle',
         (dc.seconds || 0)+' / 550 s reserved by FORMIS today');
-      if(dc.enabled && !dc.login && !dc.linked && (dc.seconds || 0)+180<=550) {
-        gift.append(button('Start sign-in','link-btn',()=>run('dcard',{action:'start'})));
+      if(dc.status==='Setup required') {
+        for(const message of dc.issues || ['Update the verification API to see missing settings.'])
+          gift.append(make('p','hint',message));
+        gift.append(make('p','hint','Save changes in Vercel → Production, redeploy, then click Refresh.'));
+      } else if(dc.status==='Check DCard migration') {
+        gift.append(make('p','hint','Check that supabase/dcard.sql ran in the project used by this deployment.'));
+      } else if(dc.status==='Scheduler paused') {
+        gift.append(make('p','hint',errors.dcard_scheduler));
+      }
+      if(!dc.login && !dc.linked && !dc.ready) {
+        const start=button('Start sign-in','link-btn',()=>run('dcard',{action:'start'}));
+        start.disabled=!dc.enabled || (dc.seconds || 0)+180>550;
+        gift.append(start);
       }
       if(dc.enabled && !dc.login && !dc.linked && (dc.seconds || 0)+180>550)
         gift.append(make('p','hint','Sign-in will be available after the daily reset at 00:00 UTC.'));
