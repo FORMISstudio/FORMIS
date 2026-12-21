@@ -81,11 +81,13 @@ export function allowsCountry(cfg, country) {
 // A personal token belongs to the studio alone. No Int connection is loaded in this release.
 export function studioConnection(env) {
   if (env.MONO_PERSONAL_TOKEN === undefined) {
+    if (env.MONO_ACCOUNT_TYPE !== undefined) return {};
     const {studio} = JSON.parse(env.FORMIS_CONNECTIONS || '{}');
     if (!studio?.token || studio.requestId || studio.grant) return {};
-    return connectionMap({FORMIS_CONNECTIONS:JSON.stringify({studio})}).studio;
+    return {...connectionMap({FORMIS_CONNECTIONS:JSON.stringify({studio})}).studio,accountType:'fop'};
   }
   const token=env.MONO_PERSONAL_TOKEN.trim();
+  const accountType=(env.MONO_ACCOUNT_TYPE ?? 'fop').trim().toLowerCase();
   const currency=env.MONO_CURRENCY?.trim().toUpperCase();
   const suffix=env.MONO_IBAN_LAST4?.trim();
   const scope=(env.MONO_COUNTRIES || '').trim().toUpperCase();
@@ -93,20 +95,24 @@ export function studioConnection(env) {
     ? [...studioRegions].filter(eligibleRegion).sort()
     : [...new Set(scope.split(',').map(c=>c.trim()).filter(Boolean))].sort();
   const valid=token && !/\s/.test(token) && units[currency] && /^\d{4}$/.test(suffix) &&
+    (accountType==='fop' || (accountType==='personal' && currency==='USD')) &&
     countries.length>0 && countries.every(eligibleRegion);
-  const cfg={token,currency,suffix,method:'card',countries,approved:!!valid,
+  const cfg={token,accountType,currency,suffix,method:'card',countries,approved:!!valid,
     telegramChatId:env.TELEGRAM_CHAT_ID,webhook:env.FORMIS_WEBHOOK_URL,webhookSecret:env.FORMIS_WEBHOOK_SECRET};
   if(env.MONO_DAILY_LIMIT?.trim()) {
     cfg.dailyLimit=Number(env.MONO_DAILY_LIMIT);
     if (!Number.isInteger(cfg.dailyLimit)) cfg.approved=false;
   }
-  if(cfg.approved) cfg.selector=mac(env.MATCH_KEY,JSON.stringify(['studio',token,currency,suffix,countries]));
+  // Preserve existing FOP connections, but never reuse one in personal mode.
+  const scopeKey=accountType==='personal' ? 'studio/personal' : 'studio';
+  if(cfg.approved) cfg.selector=mac(env.MATCH_KEY,JSON.stringify([scopeKey,token,currency,suffix,countries]));
   return cfg;
 }
 export function binding(cfg, env) {
+  const prefix=cfg?.accountType==='personal' ? 'personal/' : '';
   return cfg?.account && cfg.approved === true && cfg.method && units[cfg.currency] &&
       Array.isArray(cfg.countries) && cfg.countries.length && cfg.countries.every(c=>/^[A-Z]{2}$/.test(c))
-    ? mac(env.MATCH_KEY, JSON.stringify([cfg.account, cfg.currency, cfg.method, cfg.countries])) : null;
+    ? mac(env.MATCH_KEY, prefix+JSON.stringify([cfg.account, cfg.currency, cfg.method, cfg.countries])) : null;
 }
 export function txHash(id, env) {
   return mac(env.MATCH_KEY, 'monobank/' + id);
@@ -138,13 +144,20 @@ export async function monoGet(path, cfg, env, http) {
   requireThat(response.ok, 'bank_unavailable', 503);
   return response.json();
 }
+const personalCardTypes = new Set(['black','white','platinum','iron']);
+
 export async function checkAccount(cfg, env, http) {
+  const personal=cfg.accountType==='personal';
+  if (personal) requireThat(cfg.selector && cfg.token && cfg.currency==='USD','unconfigured',409);
   const info = await monoGet('/personal/client-info', cfg, env, http);
-  const accounts = [...(info.accounts || []), ...(info.managedClients || []).flatMap(c => c.accounts || [])];
-  const candidates = accounts.filter(a=>a.currencyCode===units[cfg.currency] &&
+  // Only the token owner's own cards qualify. Managed clients and savings jars are separate.
+  const owned=info.accounts || [];
+  const accounts=personal ? owned : [...owned, ...(info.managedClients || []).flatMap(c => c.accounts || [])];
+  const candidates = accounts.filter(a=>a?.currencyCode===units[cfg.currency] &&
     (cfg.selector ? typeof a.iban==='string' && a.iban.endsWith(cfg.suffix) : a.id===cfg.account));
-  const matching = candidates.filter(a=>a.type==='fop');
-  if (!matching.length && candidates.length) throw new Problem('business_account_required',409);
+  const matching = candidates.filter(a=>personal ? personalCardTypes.has(a.type) : a.type==='fop');
+  if (!matching.length && candidates.length)
+    throw new Problem(personal ? 'personal_card_required' : 'business_account_required',409);
   requireThat(matching.length===1 && /^[a-zA-Z0-9_-]{4,120}$/.test(matching[0]?.id || ''),
     matching.length>1?'ambiguous_account':'account_or_currency_mismatch',409);
   return {id:matching[0].id,webhook:info.webHookUrl};

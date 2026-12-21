@@ -145,7 +145,7 @@ async function admin(a,request,ctx) {
     data.settings.enabled=false;
   }
   const automaticActive=studioReady && data.settings.enabled && await automaticReady(ctx,bank);
-  return {...data,capabilities:{bank:configured,telegram,callbacks,studioReady,automaticActive,
+  return {...data,capabilities:{bank:configured,personalUsd:cfg.accountType==='personal',telegram,callbacks,studioReady,automaticActive,
     dailyLimit:dailyLimit(cfg),dcard:'Policy hold', browser:'Off',browserSeconds:0,freeDailySeconds:600}};
 }
 
