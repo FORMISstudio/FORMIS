@@ -6,7 +6,9 @@
   const bankReasons = {
     missing_reference:'An incoming transfer has no payment code. Verify who sent it before linking it.',
     multiple_transfers:'Several transfers have the same amount. Check the bank statement manually.',
-    possible_hold:'A transfer for this amount is pending. Its statement entry has no comment yet. Wait for the next automatic check.',
+    possible_hold:'mono returned hold=true for a transfer of this amount without a comment. It has not been linked to the order.',
+    multiple_holds:'Several transfers match this amount without a comment. All have hold=true. No transfer was linked.',
+    mixed_hold:'Matching entries have both hold=true and hold=false. The amount alone cannot identify the payment.',
     no_matching_transfer:'No matching transfer in the statement for this payment window.',
     reference_found:'A transfer has this payment code. Check the statement before taking further action.',
     transfer_reserved:'This transfer is already linked to a payment.',
@@ -104,7 +106,7 @@
         reload.disabled=false;
       }
     }
-    function draw({settings,capabilities:cap,jobs,today,search},selected) {
+    function draw({settings,capabilities:cap,jobs,today,search,inspection},selected) {
       const info=make('div','provider-grid');
       function service(name,status,detail) {
         const node=make('section','provider-box');
@@ -204,10 +206,10 @@
       history.append(make('h2','section__title',t('Verification history')));
       if(!jobs.length) history.append(make('p','hint','No payment requests yet.'));
       jobs.forEach(job=>history.append(historyItem(job,(dc.cards || []).filter(c=>c.job===job.id),
-        job.id===selected ? search : null)));
+        job.id===selected ? search : null,job.id===selected ? inspection : null)));
       panel.replaceChildren(info,controls,history);
     }
-    function historyItem(job,cards,search) {
+    function historyItem(job,cards,search,inspection) {
       const card=make('article','item verify-record');
       const title=make('div','item__head');
       title.append(make('strong','mono',job.order),make('span','status',job.status.replaceAll('_',' ')));
@@ -262,6 +264,19 @@
           card.append(box);
         } else {
           if(search) card.append(make('p','notice',explain(search)));
+          if(inspection?.entries?.length) {
+            const at=seconds=>new Date(seconds*1000).toLocaleString(locale,{
+              timeZone:'Europe/Kyiv',dateStyle:'short',timeStyle:'medium',hourCycle:'h23'
+            });
+            const box=make('section','provider-box');
+            box.append(make('strong','',t('Matching entries without a comment')+' · '+inspection.entries.length),
+              make('p','hint',t('Statement window (Kyiv time)')+' · '+at(inspection.from)+' – '+at(inspection.to)));
+            for(const entry of inspection.entries) {
+              box.append(make('p','',at(entry.time)+' · '+money(job.due,job.currency)+' · hold='+entry.hold));
+            }
+            box.append(make('p','hint',t('Only hold=false entries can be linked automatically. An amount match does not identify the sender.')));
+            card.append(box);
+          }
           actions.append(button(t('Find transfer without code'),'btn btn--sm btn--ghost',()=>review('find')));
         }
       }

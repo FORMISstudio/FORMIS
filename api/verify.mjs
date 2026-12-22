@@ -126,7 +126,7 @@ async function admin(a,request,ctx) {
   const studioReady=!!(env.STUDIO_BRIDGE_URL && env.STUDIO_BRIDGE_SECRET?.length>=32);
   const telegram=Boolean(cfg.telegramChatId && env.TELEGRAM_BOT_TOKEN);
   const callbacks=Boolean(cfg.webhook && cfg.webhookSecret?.length>=32);
-  let search;
+  let search,inspection;
   if(a.op==='dcard') {
     await manageDcard(ctx,actor,a.action);
   } else if(a.op==='probe' || a.op==='registerWebhook') {
@@ -179,7 +179,8 @@ async function admin(a,request,ctx) {
       requireThat(j?.binding===bank && allowsCountry(cfg,j.country),'cannot_apply',409);
       args.snapshot=j.updated_at;
       if (a.action==='find') {
-        const match=await readStatement(j,ctx);
+        const match=await readStatement(j,ctx,{inspect:true});
+        inspection=match.inspection;
         args.candidate=match.candidate;
         search=match.hint || match.reason || (match.pending ? 'bank_hold' : 'reference_found');
       } else {
@@ -209,7 +210,7 @@ async function admin(a,request,ctx) {
   }
   const automaticActive=studioReady && data.settings.enabled && await automaticReady(ctx,bank);
   const dcard=await dcardPanel(ctx,actor);
-  return {...data,search,capabilities:{bank:configured,personalUsd:cfg.accountType==='personal' && cfg.currency==='USD',
+  return {...data,search,inspection,capabilities:{bank:configured,personalUsd:cfg.accountType==='personal' && cfg.currency==='USD',
     accountType:cfg.accountType,bankCurrency:configured?cfg.currency:null,telegram,callbacks,studioReady,automaticActive,
     dailyLimit:dailyLimit(cfg),dcard}};
 }
@@ -219,7 +220,7 @@ function dailyLimit(cfg) {
 }
 
 // Scheduled and operator checks share the same account, time bounds and limits.
-async function readStatement(j,ctx) {
+async function readStatement(j,ctx,options) {
   const cfg=ctx.map.studio;
   const until=Math.min(Date.now(),Date.parse(j.expires_at),
     j.status==='FAILED' ? Date.parse(j.updated_at) : Infinity);
@@ -227,7 +228,7 @@ async function readStatement(j,ctx) {
   requireThat(from<to && await ctx.limit('statement/'+j.binding,1,65),'bank_cooldown',429);
   requireThat(await ctx.rpc('budget',{tenant:j.tenant,max:dailyLimit(cfg)}),'daily_limit',429);
   const rows=await monoGet('/personal/statement/'+cfg.account+'/'+from+'/'+to,cfg,ctx.env,ctx.http);
-  return reconcile(rows,j,ctx.env,until);
+  return reconcile(rows,j,ctx.env,until,options);
 }
 
 async function bankEvent(body, ctx) {

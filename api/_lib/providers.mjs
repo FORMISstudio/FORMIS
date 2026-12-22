@@ -207,7 +207,7 @@ export function verifyBankSignature(raw, headers, sync) {
 }
 
 // Webhooks are wake-up hints. Only a statement obtained with the bound credentials is evidence.
-export function reconcile(rows, job, env, now = Date.now()) {
+export function reconcile(rows, job, env, now = Date.now(), {inspect=false}={}) {
   requireThat(Array.isArray(rows), 'bank_unavailable', 503);
   if (rows.length >= 500) return { credits:[], reason:'statement_truncated' };
   const credits = new Map();
@@ -215,7 +215,7 @@ export function reconcile(rows, job, env, now = Date.now()) {
   const start = Math.floor(Date.parse(job.created_at)/1000);
   const end = Math.floor(Math.min(now,Date.parse(job.expires_at))/1000);
   let reason;
-  let held=false;
+  const held = new Set();
   for (const tx of rows) {
     const comment = typeof tx?.comment === 'string' ? tx.comment.trim().toUpperCase() : '';
     const valid=validTransactionId(tx?.id) && Number.isSafeInteger(tx.amount) && tx.amount>0 &&
@@ -225,7 +225,7 @@ export function reconcile(rows, job, env, now = Date.now()) {
     // and apply the studio's opt-in policy while reserving a transaction.
     if (!comment && (tx?.comment==null || typeof tx.comment==='string') &&
         valid && !/FP-/i.test(tx.description || '') && !Number(job.received) && tx.amount===Number(job.due)) {
-      if (tx.hold===true) held=true;
+      if (tx.hold===true) held.add(tx);
       else if (tx.hold===false) unlabelled.add(tx);
     }
     if (!comment.includes(job.reference)) continue;
@@ -243,17 +243,36 @@ export function reconcile(rows, job, env, now = Date.now()) {
   if (reason==='unsettled_transfer' && !list.length) return {credits:[], pending:true};
   if (list.reduce((sum,t)=>sum+t.amount,0)<Number(job.received)) reason='statement_changed';
   if (!reason && !list.length) {
-    if (held) return {credits:[],hint:'possible_hold'};
+    // A pending row can coexist with a settled row. Keep both visible to the
+    // operator, but never offer a candidate while a matching hold is present.
+    if (held.size) {
+      const hint=unlabelled.size ? 'mixed_hold'
+        : new Set([...held].map(tx=>tx.id)).size>1 ? 'multiple_holds' : 'possible_hold';
+      return unmatched(hint);
+    }
     const first=unlabelled.values().next().value;
     if (first) {
       const conflict=rows.some(tx=>unlabelled.has(tx)
         ? tx.id!==first.id || tx.time!==first.time : tx?.id===first.id);
-      if (conflict) return {credits:[],hint:'multiple_transfers'};
+      if (conflict) return unmatched('multiple_transfers');
       return {credits:[],hint:'missing_reference',candidate:{hash:txHash(first.id,env),amount:first.amount,time:first.time}};
     }
     return {credits:[],hint:'no_matching_transfer'};
   }
   return {credits:list, reason};
+
+  function unmatched(hint) {
+    const result={credits:[],hint};
+    if (!inspect) return result;
+    // Only the authenticated admin search needs this snapshot. Never send
+    // identifiers, account details, comments or the rest of the statement.
+    const unique=new Map();
+    for (const {id,time,hold} of [...held,...unlabelled]) {
+      unique.set(JSON.stringify([id,time,hold]),{time,hold});
+    }
+    result.inspection={from:start,to:end,entries:[...unique.values()].sort((a,b)=>a.time-b.time)};
+    return result;
+  }
 }
 
 // Signed requests to a separate, owner-controlled Apps Script deployment.
