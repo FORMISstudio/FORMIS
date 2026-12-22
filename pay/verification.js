@@ -37,11 +37,18 @@
         (payload.id && data.id !== payload.id)) throw new Error(data.error);
     return data;
   }
-  async function prepare({slug,state,kind}) {
+  async function prepare({slug,state,kind,uahQuote}) {
     if (!await available(slug)) return null;
     const { id, country, method, plan } = state;
-    return request('prepare', { slug, order:id, method:slug ? method.id : kind, country:country.code,
-      phase:plan.phase, currency:plan.currency, due:plan.due });
+    const ticket=await request('prepare', { slug, order:id, method:slug ? method.id : kind, country:country.code,
+      phase:plan.phase, currency:plan.currency, due:plan.due, uahQuote:kind==='card' && uahQuote===true });
+    if(ticket?.bank && !ticket.submitted && (ticket.exchange || ticket.currency!==plan.currency)) {
+      if(!uahQuote || plan.currency!=='USD' || ticket.currency!=='UAH' ||
+         ticket.exchange?.usdDue!==Math.round(plan.due*100) || !Number.isSafeInteger(ticket.due) || ticket.due<=0 ||
+         !Number.isFinite(ticket.exchange?.rate) || ticket.exchange.rate<=0 || !/^\d{4}-\d{2}-\d{2}$/.test(ticket.exchange.day))
+        throw new Error('rate_unavailable');
+    }
+    return ticket;
   }
   function remember(slug, {order,id}) {
     try { localStorage.setItem(cacheKey(slug,order),id); } catch {}
@@ -53,6 +60,7 @@
     const { order, method, received, currency, confirmedAt } = receipt;
     const money = new Intl.NumberFormat(locale, {style:'currency',currency}).format(received/100);
     const rows = [['Order ID', order], ['Payment method',method]];
+    if(receipt.exchange) rows.push(['Amount to pay',window.PayUI.formatMoney(receipt.due/100,receipt.currency)]);
     if (receipt.dcardDue) rows.push(['DCard credit',receipt.dcardReceived/100+' of '+receipt.dcardDue/100+' DCoin']);
     else if (received || status==='PAID') rows.push(['Amount received',money]);
     rows.push(['Verification status',t(status[0]+status.slice(1).toLowerCase().replaceAll('_',' '))]);

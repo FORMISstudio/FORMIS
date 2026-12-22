@@ -1,4 +1,4 @@
-import { allowsCountry, binding, bridge, cents, checkAccount, studioConnection, equal, mac, monoGet, notify,
+import { allowsCountry, binding, bridge, cents, checkAccount, studioConnection, equal, mac, monoGet, nbuUsdRate, notify,
   Problem, reconcile, requireThat, sealItems, txHash, validTransactionId } from './_lib/providers.mjs';
 import { dcardPanel, dcardReady, manageDcard, checkNextDcard, redeemEnabled } from './_lib/dcard.mjs';
 
@@ -81,15 +81,35 @@ async function prepare(a, ctx) {
   requireThat(Number.isSafeInteger(quote.due) && quote.due>0 && quote.phase===a.phase &&
     quote.currency===a.currency && quote.due===cents(a.due),'quote_changed',409);
   const cfg=map[quote.tenant];
-  const bank=quote.kind==='card' && cfg?.method===method && cfg.currency===quote.currency &&
+  const convert=quote.kind==='card' && method==='card' && cfg?.currency==='UAH' && quote.currency==='USD';
+  const bank=quote.kind==='card' && cfg?.method===method && (cfg.currency===quote.currency || convert) &&
     allowsCountry(cfg,country)
     ? binding(cfg,env) : null;
   if (method==='card' && !await automaticReady(ctx,bank)) return {bankUnavailable:true};
-  const receipt=await rpc('prepare',{...selection,quote,tenant:quote.tenant,binding:bank});
+  const args={...selection,quote,tenant:quote.tenant,binding:bank};
+  // Old checkouts display the list price as the transfer amount. Fail closed until refreshed.
+  if(convert) requireThat(a.uahQuote===true,'quote_changed',409);
+  let receipt=await rpc(convert?'prepare_uah':'prepare',args);
+  if(convert && receipt?.rateDay) {
+    const day=receipt.rateDay;
+    const rate=await nbuUsdRate(day,http);
+    receipt=await rpc('prepare_uah',{...args,day,rate});
+  }
   allow(receipt);
+  if(convert && !receipt.submitted)
+    requireThat(receipt.currency==='UAH' && receipt.exchange?.usdDue===quote.due &&
+      Number.isSafeInteger(receipt.due) && receipt.due>0,'rate_unavailable',503);
   if(!receipt.submitted && quote.kind==='cert' && redeemEnabled(env) && receipt.dcardDue!==quote.dcardDue)
     return {certificateHold:true};
   return receipt;
+}
+
+// Monobank settles the UAH amount. Apps Script still validates the original USD instalment.
+function orderAmount(j) {
+  if(j.usd_due==null) return {currency:j.currency,due:j.due};
+  requireThat(j.kind==='card' && j.currency==='UAH' && j.nbu_rate>0 && j.nbu_day &&
+    Number.isSafeInteger(j.usd_due) && j.usd_due>0,'order_changed',409);
+  return {currency:'USD',due:j.usd_due};
 }
 
 async function admin(a,request,ctx) {
@@ -160,9 +180,10 @@ async function admin(a,request,ctx) {
           Date.parse(j.bank_candidate.until)>Date.now(),'candidate_expired',409);
         args.candidate=a.candidate;
         const {quote}=await bridge('quote',{order:j.number,slug:null,method:j.method,country:j.country},env,http);
+        const source=orderAmount(j);
         requireThat(quote?.tenant===tenant && quote.key===j.order_key && quote.version===j.version &&
-          quote.kind===j.kind && quote.phase===j.phase && quote.currency===j.currency &&
-          quote.due===j.due,'order_changed',409);
+          quote.kind===j.kind && quote.phase===j.phase && quote.currency===source.currency &&
+          quote.due===source.due,'order_changed',409);
       }
     } else if (a.action==='confirm') {
       requireThat(validTransactionId(a.transaction) && a.transaction.length>=3,'transaction_required');
@@ -181,7 +202,8 @@ async function admin(a,request,ctx) {
   }
   const automaticActive=studioReady && data.settings.enabled && await automaticReady(ctx,bank);
   const dcard=await dcardPanel(ctx,actor);
-  return {...data,search,capabilities:{bank:configured,personalUsd:cfg.accountType==='personal',telegram,callbacks,studioReady,automaticActive,
+  return {...data,search,capabilities:{bank:configured,personalUsd:cfg.accountType==='personal' && cfg.currency==='USD',
+    accountType:cfg.accountType,bankCurrency:configured?cfg.currency:null,telegram,callbacks,studioReady,automaticActive,
     dailyLimit:dailyLimit(cfg),dcard}};
 }
 
@@ -237,7 +259,7 @@ export async function processJob(j,ctx) {
         credit.dcardReceived=j.dcard_received;
       }
       const result=await bridge('apply',{order:j.number,key:j.order_key,id:j.id,version:j.version,
-        currency:j.currency,phase:j.phase,due:j.due,method:j.method,country:j.country,...credit},env,http);
+        ...orderAmount(j),phase:j.phase,method:j.method,country:j.country,...credit},env,http);
       requireThat(result.applied===j.id,'studio_unconfirmed',409);
       applied=result.applied;
     }

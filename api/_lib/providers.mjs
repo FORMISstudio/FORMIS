@@ -2,6 +2,7 @@ import { createHmac, randomBytes, createCipheriv, createDecipheriv, createPublic
 
 const mono = 'https://api.monobank.ua';
 const units = { UAH: 980, USD: 840, EUR: 978, GBP: 826, PLN: 985, CHF: 756 };
+const personalCurrencies = new Set(['USD','UAH']);
 export class Problem extends Error {
   constructor(code, status = 400) { super(code); this.status = status; }
 }
@@ -109,7 +110,7 @@ export function studioConnection(env) {
     ? [...studioRegions].filter(eligibleRegion).sort()
     : [...new Set(scope.split(',').map(c=>c.trim()).filter(Boolean))].sort();
   const valid=token && !/\s/.test(token) && units[currency] && /^\d{4}$/.test(suffix) &&
-    (accountType==='fop' || (accountType==='personal' && currency==='USD')) &&
+    (accountType==='fop' || (accountType==='personal' && personalCurrencies.has(currency))) &&
     countries.length>0 && countries.every(eligibleRegion);
   const cfg={token,accountType,currency,suffix,method:'card',countries,approved:!!valid,
     telegramChatId:env.TELEGRAM_CHAT_ID,webhook:env.FORMIS_WEBHOOK_URL,webhookSecret:env.FORMIS_WEBHOOK_SECRET};
@@ -158,11 +159,31 @@ export async function monoGet(path, cfg, env, http) {
   requireThat(response.ok, 'bank_unavailable', 503);
   return response.json();
 }
+
+// Use the NBU rate effective on the Kyiv calendar date requested by the database.
+// The public lookup receives no customer, order or bank details.
+export async function nbuUsdRate(day, http) {
+  requireThat(/^\d{4}-\d{2}-\d{2}$/.test(day),'rate_unavailable',503);
+  const date=day.replaceAll('-','');
+  const url='https://bank.gov.ua/NBU_Exchange/exchange_site?start='+date+'&end='+date+
+    '&valcode=usd&sort=exchangedate&order=desc&json';
+  try {
+    const response=await http(url,{redirect:'error',signal:AbortSignal.timeout(5000)});
+    if(response.ok) {
+      const rows=await response.json();
+      const row=Array.isArray(rows) && rows.length===1 && rows[0];
+      if(row?.cc==='USD' && row.r030===840 && row.units===1 && row.exchangedate===day.split('-').reverse().join('.') &&
+          Number.isFinite(row.rate) && row.rate>0 && row.rate===row.rate_per_unit &&
+          /^\d{1,4}(?:\.\d{1,4})?$/.test(String(row.rate))) return row.rate;
+    }
+  } catch { /* Never substitute a cached or estimated rate for a new payment. */ }
+  throw new Problem('rate_unavailable',503);
+}
 const personalCardTypes = new Set(['black','white','platinum','iron']);
 
 export async function checkAccount(cfg, env, http) {
   const personal=cfg.accountType==='personal';
-  if (personal) requireThat(cfg.selector && cfg.token && cfg.currency==='USD','unconfigured',409);
+  if (personal) requireThat(cfg.selector && cfg.token && personalCurrencies.has(cfg.currency),'unconfigured',409);
   const info = await monoGet('/personal/client-info', cfg, env, http);
   // Only the token owner's own cards qualify. Managed clients and savings jars are separate.
   const owned=info.accounts || [];

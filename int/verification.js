@@ -32,7 +32,7 @@
     registration_failed:'Monobank could not register the webhook. Check access to the public HTTPS endpoint.',
     account_or_currency_mismatch:'Check the account currency and the last four digits of the IBAN.',
     business_account_required:'FOP mode is selected. No matching FOP account was found.',
-    personal_card_required:'Personal USD mode requires a supported USD card in your own profile.',
+    personal_card_required:'Select a personal card with the configured currency in your own profile.',
     ambiguous_account:'Several accounts match. Verification is paused until a single account matches.',
     unauthorized:'Your session has expired. Sign in again.',
     cannot_apply:'Check the amount and transaction ID. This request may have already been reviewed.',
@@ -110,7 +110,9 @@
         return node;
       }
       const connected=cap.bank && settings.bank_status==='Connected';
-      const bank=service(cap.personalUsd ? 'Monobank · Personal USD' : 'Monobank · FOP',
+      const type=cap.accountType==='personal' || cap.personalUsd ? 'Personal' : 'FOP';
+      const currency=cap.bankCurrency || (cap.personalUsd?'USD':'');
+      const bank=service(('Monobank · '+type+' '+currency).trim(),
         cap.bank ? settings.bank_status.replaceAll('_',' ') : 'Not configured',
         settings.checked_at?'Checked '+date(settings.checked_at):'No connection check yet');
       if (errors[settings.bank_status]) bank.append(make('p','hint',errors[settings.bank_status]));
@@ -216,6 +218,9 @@
         });
       }
       if(job.bank) card.append(make('p','hint',t('Transfer comment')+' · '+job.reference));
+      if(job.exchange) card.append(make('p','hint',money(job.exchange.usdDue,'USD')+' · '+t('NBU rate on {date} · 1 USD = {rate} UAH',{
+        date:job.exchange.day,rate:job.exchange.rate.toLocaleString(locale,{minimumFractionDigits:4,maximumFractionDigits:4})
+      })));
       if(job.reason && !(job.status==='VERIFYING' && (job.candidate || search)))
         card.append(make('p','hint',job.reason==='missing_reference' ? t(errors.candidate_expired) : explain(job.reason)));
       const timeline=make('details');

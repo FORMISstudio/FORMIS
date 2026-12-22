@@ -67,10 +67,9 @@
     return row;
   }
 
-  function detailBlock(label, value) {
+  function detailBlock(label, value, copyValue = /^[\d\s]+$/.test(value) ? value.replace(/\s+/g, '') : value) {
     const wrap = make('div', 'detail');
     const row = make('div', 'detail__row');
-    const copyValue = /^[\d\s]+$/.test(value) ? value.replace(/\s+/g, '') : value;
     row.append(make('div', 'detail__value', value), copyButton(copyValue));
     wrap.append(make('p', 'label', label), row);
     return wrap;
@@ -440,11 +439,11 @@
       await selectMethod(options.saveChoice);
       if (!body.isConnected) return;
       // Only the studio checkout loads the verification client. Int keeps its manual reports.
-      if (options.slug === null) ticket = await window.FormisVerification.prepare(options);
+      if (options.slug === null) ticket = await window.FormisVerification.prepare({...options,uahQuote:true});
       if (!body.isConnected) return;
       if (ticket?.submitted) return window.FormisVerification.show(options.slug, ticket);
       if (options.slug === null && kind === 'card' && !ticket?.bank) {
-        wait.replaceWith(noticeNode('Card payments are temporarily unavailable. Please contact support.'));
+        wait.replaceWith(noticeNode(t('Card payments are temporarily unavailable. Please contact support.')));
         body.append(button(t('Try again'), 'btn btn--ghost', onChoice));
         if (onBack) body.append(button(t('Change country'), 'btn btn--ghost', onBack));
         return;
@@ -454,9 +453,12 @@
         if (onBack) body.append(button(t('Change country'), 'btn btn--ghost', onBack));
         return;
       }
-    } catch {
+    } catch (error) {
       if (!body.isConnected) return;
-      wait.replaceWith(noticeNode(t('Payment details could not be verified. Please reload before paying.'), 'notice--error'));
+      const message=error.message==='rate_unavailable'
+        ? 'We could not get the NBU rate. Try again before sending a transfer.'
+        : 'Payment details could not be verified. Please reload before paying.';
+      wait.replaceWith(noticeNode(t(message), 'notice--error'));
       body.append(button(t('Try again'), 'btn btn--ghost', onChoice));
       if (onBack) body.append(button(t('Change country'), 'btn btn--ghost', onBack));
       return;
@@ -464,7 +466,20 @@
     wait.remove();
     const dueLabel = plan.phase === 'deposit' ? t('Deposit to pay ({percent}%)', { percent: plan.percent })
       : plan.phase === 'final' ? t('Remaining balance to pay') : t('Amount to pay');
-    body.append(detailBlock(dueLabel, money(plan.due)));
+    if (ticket?.exchange) {
+      const {rate,day}=ticket.exchange;
+      const {locale,formatMoney}=window.PayUI;
+      const amount=formatMoney(ticket.due/100,'UAH');
+      variables.amount=variables.due=amount;
+      if (plan.phase==='deposit') variables.deposit=amount;
+      if (plan.phase==='final') variables.remaining=amount;
+      if (plan.phase==='full') variables.total=amount;
+      const date=new Date(day+'T00:00:00Z').toLocaleDateString(locale,{timeZone:'UTC'});
+      body.append(detailBlock(t('Transfer this amount in UAH'),amount,(ticket.due/100).toFixed(2)),
+        make('p','hint',t('NBU rate on {date} · 1 USD = {rate} UAH',{
+          date,rate:rate.toLocaleString(locale,{minimumFractionDigits:4,maximumFractionDigits:4})
+        })));
+    } else body.append(detailBlock(dueLabel, money(plan.due)));
     if (ticket?.bank) {
       variables.order = ticket.reference;
       body.append(detailBlock(t('Transfer comment for automatic verification'), ticket.reference),
