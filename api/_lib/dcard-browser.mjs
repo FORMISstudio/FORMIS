@@ -5,6 +5,7 @@ const formUrl=origin+'/profile/dcard/activate';
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const choice=/выбер(?:ите|и)\s+(?:способ|вариант)\s+активации|способ\s+активации|choose (?:an? |your )?activation (?:method|option)/i;
 const prompt=/^(?:введите код (?:подарочной )?карты|enter (?:the |your )?(?:gift )?card code)\s*[:.]?$/i;
+const instructions=/введите\s+код\s+подарочной\s+карты\s*,?\s*чтобы\s+е[её]\s+активировать/i;
 const cardText=/d[сc]ard|подарочн[а-яё]* карт|введите код карты|gift card|enter (?:the |your )?card code/i;
 const proceed=/^(продолжить|continue)$/i;
 const activate=/^(?:активировать(?: себе| на свой аккаунт)?|activate(?: for myself)?)$/i;
@@ -63,14 +64,15 @@ async function inspect(page) {
 }
 
 async function cardField(page) {
-  // Donatov renders a separate heading and an example code as the placeholder.
-  // Limit the fallback to the heading's own panel. Never select a global first input.
-  const heading=page.getByText(prompt).filter({visible:true});
-  const count=await heading.count();
+  // The compact layout can put the prompt, description and field in one node.
+  // Resolve the nearest panel with an input, never the first input on the page.
+  let anchor=page.getByText(prompt).filter({visible:true});
+  if(!await anchor.count()) anchor=page.getByText(instructions).filter({visible:true});
+  const count=await anchor.count();
   if(count>1) return null;
   const fields='input:not([type]),input[type="text"],input[type="tel"],textarea';
   if(count===1) {
-    const region=heading.locator('xpath=ancestor::*[not(self::body or self::html) and (.//input[not(@type) or @type="text" or @type="tel"] or .//textarea)][1]');
+    const region=anchor.locator('xpath=ancestor-or-self::*[not(self::body or self::html) and (.//input[not(@type) or @type="text" or @type="tel"] or .//textarea)][1]');
     const inside=region.locator(fields).filter({visible:true});
     if(await inside.count()) {
       if(await inside.count()!==1 || await inside.getAttribute('role')==='searchbox') return null;
@@ -93,7 +95,8 @@ async function entry(page,forLogin=false) {
     if(choice.test(view.text) || readPreview(view.text)) return {result:'LAYOUT_CHANGED'};
     const box=cardText.test(view.text) ? await cardField(page) : null;
     if(box && await box.isEditable({timeout:1000})) {
-      if(await box.inputValue({timeout:1000})) return {result:forLogin?'FIELD_NOT_EMPTY':'LAYOUT_CHANGED'};
+      if(await box.evaluate(node=>node.value.length>0,null,{timeout:1000}))
+        return {result:forLogin?'FIELD_NOT_EMPTY':'LAYOUT_CHANGED'};
       // Saving a session is read-only. A Continue button is only needed for a preview.
       if(forLogin) return {box};
       if(await next.count()!==1) return {result:'LAYOUT_CHANGED'};
