@@ -23,8 +23,90 @@ nav button:hover::after { transform: scaleX(1); }
 .contact-us { font-size: 14px; }
 .contact-us svg, .work-link svg { width: 16px; height: 16px; stroke-width: 2; }
 
-/* Studio cover */
 main { display: grid; gap: var(--gap); margin-block: auto; }
+
+/* Opening ceremony */
+.opening {
+  --stub: clamp(72px, 7.4vw, 96px);
+  display: grid;
+  grid-template-columns: var(--stub) 1fr auto;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  align-items: center;
+  padding-right: clamp(18px, 2.2vw, 32px);
+  background: #fff;
+  box-shadow: var(--shadow);
+  border-radius: var(--surface);
+  text-decoration: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.opening::before {
+  content: '';
+  position: absolute;
+  inset: 0 22% 0 42%;
+  z-index: -1;
+  background: repeating-radial-gradient(ellipse 52% 115% at 50% 0%, #888 0 1px, transparent 1.5px 6px);
+  mask-image: linear-gradient(90deg, transparent, #000 35% 65%, transparent);
+  transform: rotate(-14deg) scaleY(2.6);
+  opacity: .32;
+  transition: transform .6s var(--curve);
+}
+.opening__date {
+  position: relative;
+  display: grid;
+  align-self: stretch;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  font-size: 29px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -.055em;
+}
+.opening__date span {
+  font-size: 11px;
+  font-weight: 680;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+}
+.opening__date::after {
+  content: '';
+  position: absolute;
+  inset: 14px 0;
+  border-right: 1px dashed #c5c5c5;
+}
+.opening__copy { display: grid; gap: 3px; padding: 16px clamp(16px, 2vw, 28px); }
+.opening__copy strong { font-size: 20px; line-height: 1.22; letter-spacing: -.038em; font-weight: 620; }
+.opening__copy > span { font-size: 14px; color: var(--muted); line-height: 1.4; text-wrap: pretty; }
+.opening__watch { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 570; }
+.opening__play { width: 25px; height: 18px; stroke: none; }
+.opening__watch svg:last-child { width: 16px; height: 16px; stroke-width: 2; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .opening:hover::before { transform: translateX(10px) rotate(-10deg) scaleY(2.6); }
+  .opening:hover .opening__watch svg:last-child { transform: translate(2px,-2px); }
+}
+@media (max-width: 1000px) {
+  .opening::before { display: none; }
+}
+@media (max-width: 760px) {
+  .opening { --stub: 63px; padding-right: 16px; }
+  .opening__copy { padding: 14px; }
+  .opening__copy strong { font-size: 17px; }
+  .opening__copy > span { font-size: 13px; }
+  .opening__date { font-size: 25px; }
+  .opening__watch { gap: 6px; }
+  .opening__watch span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 470px) {
+  .opening { --stub: 55px; padding-right: 14px; }
+  .opening__copy { padding: 13px 12px; }
+  .opening__copy strong { font-size: clamp(14px, 4.4vw, 15px); }
+  .opening__watch svg:last-child { display: none; }
+}
+
+/* Studio cover */
 .hero {
   display: flex;
   position: relative;
@@ -365,14 +447,18 @@ textarea[aria-label="Note"] { height: 64px; }
 @keyframes shimmer { to { background-position: 0 0; } }
 
 
-@media (min-width: 1001px) and (max-height: 810px) {
-  .header, .footer { min-height: 84px; }
-  .hero { padding-block: 40px; min-height: 370px; }
-  h1 { font-size: min(5.25vw, 65px); }
-  .intro p { margin-top: 18px; }
-  .hero-actions { margin-top: 26px; }
-  .shortcut { min-height: 173px; padding-block: 23px; }
-  .shortcut img { max-width: 160px; bottom: 7%; }
+@media (min-width: 941px) and (max-height: 1020px) {
+  body { --gap: clamp(13px, 1.9vh, 20px); }
+  .header { min-height: max(72px, 10vh); }
+  .footer { min-height: max(64px, 9vh); }
+  .opening__copy { padding-block: clamp(11px, 4.5vh - 23px, 16px); }
+  .hero { padding-block: max(28px, 4vh); min-height: max(325px, 46vh); }
+  h1 { font-size: min(5.25vw, max(56px, 8vh), 73px); }
+  .intro p { margin-top: clamp(16px, 2.2vh, 22px); font-size: clamp(16px, 2vh, 18px); }
+  .hero-actions { margin-top: clamp(22px, 3vh, 30px); }
+  .shortcut { min-height: max(151px, 21vh); padding-block: max(16px, 2.4vh); }
+  .shortcut img { max-width: clamp(136px, 18.8vh, 183px); bottom: 7%; }
+  .summary { margin-bottom: clamp(14px, 2.5vh, 25px); }
 }
 @media (max-width: 1100px) {
   .assistant { right: 3.5%; }
