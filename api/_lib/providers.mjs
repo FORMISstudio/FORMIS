@@ -221,7 +221,8 @@ export function reconcile(rows, job, env, now = Date.now()) {
     const valid=validTransactionId(tx?.id) && Number.isSafeInteger(tx.amount) && tx.amount>0 &&
       tx.operationAmount===tx.amount && Number.isSafeInteger(tx.time) && tx.time>=start && tx.time<=end &&
       units[job.currency] && tx.currencyCode===units[job.currency];
-    // A blank comment is never proof. Keep potential matches out of the automatic credit list.
+    // Keep unlabelled transfers separate. Only the DB can check other orders
+    // and apply the studio's opt-in policy while reserving a transaction.
     if (!comment && (tx?.comment==null || typeof tx.comment==='string') &&
         valid && !/FP-/i.test(tx.description || '') && !Number(job.received) && tx.amount===Number(job.due)) {
       if (tx.hold===true) held=true;

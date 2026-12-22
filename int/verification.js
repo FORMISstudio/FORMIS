@@ -6,12 +6,15 @@
   const bankReasons = {
     missing_reference:'An incoming transfer has no payment code. Verify who sent it before linking it.',
     multiple_transfers:'Several transfers have the same amount. Check the bank statement manually.',
-    possible_hold:'A possible transfer is still pending at the bank.',
+    possible_hold:'A transfer for this amount is pending. Its statement entry has no comment yet. Wait for the next automatic check.',
     no_matching_transfer:'No matching transfer in the statement for this payment window.',
     reference_found:'A transfer has this payment code. Check the statement before taking further action.',
     transfer_reserved:'This transfer is already linked to a payment.',
+    amount_matched:'Automatically matched by exact UAH amount and transfer time.',
+    amount_order_conflict:'Another order could match this transfer. Verify the sender before linking it.',
+    amount_outside_window:'The transfer was more than 15 minutes from the payment request. Check it manually.',
     bank_hold:'The bank has not settled this transfer yet.',
-    bank_cooldown:'Wait 65 seconds after the last statement request and try again.',
+    bank_cooldown:'Statement requests are spaced 65 seconds apart. Active checks will resume automatically.',
     daily_limit:'Daily statement limit reached.',
     rejected:'Rejected by an administrator. The order was not marked as paid.',
     operator_retry:'Recheck requested by an administrator.',
@@ -166,20 +169,31 @@
       }));
       const controls=make('form','section verify-settings');
       const toggles={};
-      function setting(key,label,ready) {
+      function setting(key,label,ready,checked=!!settings[key]) {
         const line=make('label','check');
         const input=make('input');
         input.type='checkbox';
-        input.checked=!!settings[key];
+        input.checked=checked;
         input.disabled=!ready&&!input.checked;
         line.append(input,make('span','',label+(ready?'':' · setup required')));
         toggles[key]=input;
         controls.append(line);
       }
-      setting('enabled','Automatic bank verification',connected && cap.studioReady);
+      setting('enabled',t('Automatic bank verification'),connected && cap.studioReady);
+      if(currency==='UAH' && Object.hasOwn(settings,'amount_auto_from')) {
+        setting('amountAuto',t('Auto-confirm UAH transfers without a comment'),connected && cap.studioReady,
+          !!settings.amount_auto_from);
+        const sync=()=>{
+          toggles.amountAuto.disabled=!connected || !cap.studioReady || !toggles.enabled.checked;
+          if(toggles.amountAuto.disabled) toggles.amountAuto.checked=false;
+        };
+        toggles.enabled.addEventListener('change',sync);
+        sync();
+        controls.append(make('p','hint',t('New payments only. One order and one settled transfer must match within 15 minutes of “I have paid”. An unrelated transfer for the same amount could be credited.')));
+      }
       setting('telegram','Telegram notifications',cap.telegram);
       setting('callbacks','Signed confirmation webhooks',cap.callbacks);
-      const save=make('button','btn btn--sm','Save settings');
+      const save=make('button','btn btn--sm',t('Save settings'));
       save.type='submit';
       controls.append(save);
       controls.addEventListener('submit',event=>{
@@ -217,7 +231,7 @@
           card.append(make('p','', 'DCard '+(i+1)+' · '+(labels[item.outcome]||'Not checked')+amount+expected+balance));
         });
       }
-      if(job.bank) card.append(make('p','hint',t('Transfer comment')+' · '+job.reference));
+      if(job.bank) card.append(make('p','hint',t('Expected payment code')+' · '+job.reference));
       if(job.exchange) card.append(make('p','hint',money(job.exchange.usdDue,'USD')+' · '+t('NBU rate on {date} · 1 USD = {rate} UAH',{
         date:job.exchange.day,rate:job.exchange.rate.toLocaleString(locale,{minimumFractionDigits:4,maximumFractionDigits:4})
       })));
@@ -232,7 +246,9 @@
       card.append(timeline);
       const actions=make('div','form__actions');
       const review=(action,fields={})=>run('review',{id:job.id,action,...fields});
-      if(job.bank && job.kind==='card' && !job.received && (['VERIFYING','EXPIRED'].includes(job.status) ||
+      const amountReview=job.status==='MANUAL_REVIEW' && !job.source &&
+        ['amount_order_conflict','amount_outside_window','multiple_transfers','transfer_reserved'].includes(job.reason);
+      if(job.bank && job.kind==='card' && !job.received && (amountReview || ['VERIFYING','EXPIRED'].includes(job.status) ||
           (job.status==='FAILED' && job.source==='rejected'))) {
         if(job.candidate) {
           const at=new Date(job.candidate.time*1000).toLocaleString(locale,{dateStyle:'medium',timeStyle:'medium'});
@@ -244,8 +260,10 @@
                 review('match',{candidate:job.candidate.id});
             }));
           card.append(box);
-        } else if(search) card.append(make('p','notice',explain(search)));
-        actions.append(button(t('Find transfer without code'),'btn btn--sm btn--ghost',()=>review('find')));
+        } else {
+          if(search) card.append(make('p','notice',explain(search)));
+          actions.append(button(t('Find transfer without code'),'btn btn--sm btn--ghost',()=>review('find')));
+        }
       }
       if(['PAID','FAILED','PROCESSING'].includes(job.status) || (job.dcardDue && job.status==='VERIFYING')) {
         if(actions.childElementCount) card.append(actions);

@@ -249,6 +249,13 @@
     if (selectedOption) list.scrollTop = selectedOption.offsetTop - list.clientHeight / 2;
   }
 
+  // The studio's older instruction templates included a mandatory comment step.
+  // The checkout now provides that code separately for banks that support it.
+  function bankInstructions(text) {
+    const oldStep = /^(?:write \{order\} in the payment comment|в комментарии к платежу укажите \{order\}|в комментарий для получателя вставьте \{order\}|укажите \{order\} в комментарии к (?:платежу|переводу))[.!]?$/i;
+    return String(text || '').split('\n').filter(line => !oldStep.test(line.trim())).join('\n').trim();
+  }
+
   function renderSteps(text, fill) {
     const groups = [{ title: '', items: [] }];
     String(text)
@@ -480,11 +487,8 @@
           date,rate:rate.toLocaleString(locale,{minimumFractionDigits:4,maximumFractionDigits:4})
         })));
     } else body.append(detailBlock(dueLabel, money(plan.due)));
-    if (ticket?.bank) {
-      variables.order = ticket.reference;
-      body.append(detailBlock(t('Transfer comment for automatic verification'), ticket.reference),
-        noticeNode(t('Paste only this code into the bank’s message to the recipient. Without it, we’ll need to verify the transfer manually.')));
-    } else body.append(detailBlock(t('Payment reference (order number)'), id));
+    if (ticket?.bank) variables.order = ticket.reference;
+    else body.append(detailBlock(t('Payment reference (order number)'), id));
 
     if (kind === 'cert') {
       if(ticket.dcardDue) {
@@ -501,9 +505,19 @@
       body.append(detailBlock(kind === 'card' ? cardLabel : t('Payment details'), method.details));
     }
 
-    if (kind !== 'cert' && method.steps) body.append(renderSteps(method.steps, fill));
-    if (kind !== 'cert' && method.note) body.append(noticeNode(fill(method.note)));
+    if (ticket?.bank) {
+      const optional = make('details');
+      optional.append(make('summary', 'hint', t('Transfer comment (optional)')),
+        detailBlock(t('Code for the recipient'), ticket.reference),
+        make('p', 'hint', t('If your bank offers a message to the recipient, paste only this code. It can help us match your transfer.')));
+      body.append(optional);
+    }
+    const steps = ticket?.bank ? bankInstructions(method.steps) : method.steps;
+    const note = ticket?.bank ? bankInstructions(method.note) : method.note;
+    if (kind !== 'cert' && steps) body.append(renderSteps(steps, fill));
+    if (kind !== 'cert' && note) body.append(noticeNode(fill(note)));
     if (plan.phase === 'deposit') body.append(noticeNode(depositNote));
+    if (ticket?.bank) body.append(make('p','hint',t('Send the exact amount, then tap “I have paid”. You can pay without a comment.')));
     body.append(reportForm(body, options, ticket));
     if (onBack) body.append(button(t('Change country'), 'btn btn--ghost', () => onBack()));
     queueMicrotask(fitCard);

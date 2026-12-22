@@ -161,7 +161,14 @@ async function admin(a,request,ctx) {
       requireThat(studioReady && bank && data.settings.bank_status==='Connected' &&
         (data.settings.enabled || Date.parse(data.settings.checked_at)>Date.now()-3600000),'check_bank_first',409);
     requireThat((!a.telegram || telegram) && (!a.callbacks || callbacks),'unconfigured',409);
-    data=await rpc('settings',{...scope,enabled:isTrue(a.enabled),telegram:isTrue(a.telegram),callbacks:isTrue(a.callbacks)});
+    const args={...scope,enabled:isTrue(a.enabled),telegram:isTrue(a.telegram),callbacks:isTrue(a.callbacks)};
+    if(a.amountAuto!==undefined) {
+      requireThat(typeof a.amountAuto==='boolean' && Object.hasOwn(data.settings,'amount_auto_from'),'unconfigured',409);
+      if(a.amountAuto) requireThat(args.enabled && bank && cfg.currency==='UAH','check_bank_first',409);
+      args.amountAuto=a.amountAuto;
+      args.binding=bank;
+    }
+    data=await rpc('settings',args);
   } else if(a.op==='review') {
     requireThat(uuid.test(a.id) && ['retry','confirm','reject','sync','close','find','match'].includes(a.action));
     const args={...scope,action:a.action,id:a.id};

@@ -5,7 +5,7 @@
   const cacheKey = (slug, order) => 'formis.receipt.' + (slug ? 'int.' + slug : 'studio') + '.' + order;
   const active = new Set(['VERIFYING', 'PROCESSING', 'PARTIALLY_PAID']);
   const copy = {
-    VERIFYING: ['Verifying your payment', 'We’re looking for the code in the transfer comment. If you sent the money without a code, contact support with your order number. Don’t pay again.'],
+    VERIFYING: ['Verifying your payment', 'We’re checking incoming transfers. You can close this page and check the status later. Don’t pay again.'],
     PROCESSING: ['Confirming payment', 'We’re updating your order. Please don’t pay again.'],
     PARTIALLY_PAID: ['Partial payment received', 'We’re checking for the remaining amount. Contact support before making another transfer.'],
     PAID: ['Payment successful', 'Your payment has been verified successfully. Your order is now confirmed.'],
