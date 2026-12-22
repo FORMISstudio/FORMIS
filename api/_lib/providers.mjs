@@ -190,19 +190,26 @@ export function reconcile(rows, job, env, now = Date.now()) {
   requireThat(Array.isArray(rows), 'bank_unavailable', 503);
   if (rows.length >= 500) return { credits:[], reason:'statement_truncated' };
   const credits = new Map();
+  const unlabelled = new Set();
   const start = Math.floor(Date.parse(job.created_at)/1000);
   const end = Math.floor(Math.min(now,Date.parse(job.expires_at))/1000);
   let reason;
+  let held=false;
   for (const tx of rows) {
     const comment = typeof tx?.comment === 'string' ? tx.comment.trim().toUpperCase() : '';
+    const valid=validTransactionId(tx?.id) && Number.isSafeInteger(tx.amount) && tx.amount>0 &&
+      tx.operationAmount===tx.amount && Number.isSafeInteger(tx.time) && tx.time>=start && tx.time<=end &&
+      units[job.currency] && tx.currencyCode===units[job.currency];
+    // A blank comment is never proof. Keep potential matches out of the automatic credit list.
+    if (!comment && (tx?.comment==null || typeof tx.comment==='string') &&
+        valid && !/FP-/i.test(tx.description || '') && !Number(job.received) && tx.amount===Number(job.due)) {
+      if (tx.hold===true) held=true;
+      else if (tx.hold===false) unlabelled.add(tx);
+    }
     if (!comment.includes(job.reference)) continue;
     if (comment !== job.reference) { reason='ambiguous_reference'; continue; }
     if (tx.hold === true) { reason='unsettled_transfer'; continue; }
-    if (tx.hold !== false || !validTransactionId(tx.id) ||
-        !Number.isSafeInteger(tx.amount) || tx.amount<=0 ||
-        !Number.isSafeInteger(tx.time) || tx.time<start || tx.time>end ||
-        !units[job.currency] || tx.currencyCode !== units[job.currency] ||
-        tx.operationAmount !== tx.amount) {
+    if (tx.hold !== false || !valid) {
       reason='transaction_mismatch'; continue;
     }
     const hash=txHash(tx.id,env);
@@ -213,6 +220,17 @@ export function reconcile(rows, job, env, now = Date.now()) {
   const list=[...credits.values()];
   if (reason==='unsettled_transfer' && !list.length) return {credits:[], pending:true};
   if (list.reduce((sum,t)=>sum+t.amount,0)<Number(job.received)) reason='statement_changed';
+  if (!reason && !list.length) {
+    if (held) return {credits:[],hint:'possible_hold'};
+    const first=unlabelled.values().next().value;
+    if (first) {
+      const conflict=rows.some(tx=>unlabelled.has(tx)
+        ? tx.id!==first.id || tx.time!==first.time : tx?.id===first.id);
+      if (conflict) return {credits:[],hint:'multiple_transfers'};
+      return {credits:[],hint:'missing_reference',candidate:{hash:txHash(first.id,env),amount:first.amount,time:first.time}};
+    }
+    return {credits:[],hint:'no_matching_transfer'};
+  }
   return {credits:list, reason};
 }
 

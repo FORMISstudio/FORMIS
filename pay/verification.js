@@ -1,11 +1,11 @@
 (() => {
   'use strict';
-  const { make, button, icon } = window.PayUI;
+  const { make, button, icon, t, locale } = window.PayUI;
   const endpoint = '/api/verify';
   const cacheKey = (slug, order) => 'formis.receipt.' + (slug ? 'int.' + slug : 'studio') + '.' + order;
   const active = new Set(['VERIFYING', 'PROCESSING', 'PARTIALLY_PAID']);
   const copy = {
-    VERIFYING: ['Verifying your payment', 'We’ll check incoming transfers for your payment reference.'],
+    VERIFYING: ['Verifying your payment', 'We’re looking for the code in the transfer comment. If you sent the money without a code, contact support with your order number. Don’t pay again.'],
     PROCESSING: ['Confirming payment', 'We’re updating your order. Please don’t pay again.'],
     PARTIALLY_PAID: ['Partial payment received', 'We’re checking for the remaining amount. Contact support before making another transfer.'],
     PAID: ['Payment successful', 'Your payment has been verified successfully. Your order is now confirmed.'],
@@ -51,25 +51,25 @@
   }
   function details(receipt, status) {
     const { order, method, received, currency, confirmedAt } = receipt;
-    const money = new Intl.NumberFormat('en', {style:'currency',currency}).format(received/100);
+    const money = new Intl.NumberFormat(locale, {style:'currency',currency}).format(received/100);
     const rows = [['Order ID', order], ['Payment method',method]];
     if (receipt.dcardDue) rows.push(['DCard credit',receipt.dcardReceived/100+' of '+receipt.dcardDue/100+' DCoin']);
     else if (received || status==='PAID') rows.push(['Amount received',money]);
-    rows.push(['Verification status',status.toLowerCase().replaceAll('_',' ')]);
-    if (confirmedAt) rows.push(['Confirmed',new Date(confirmedAt).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'})]);
+    rows.push(['Verification status',t(status[0]+status.slice(1).toLowerCase().replaceAll('_',' '))]);
+    if (confirmedAt) rows.push(['Confirmed',new Date(confirmedAt).toLocaleString(locale,{dateStyle:'medium',timeStyle:'short'})]);
     const list = make('dl','verify-data');
     for (const [key,value] of rows) {
       const row = make('div');
-      row.append(make('dt','',key),make('dd','',value));
+      row.append(make('dt','',t(key)),make('dd','',value));
       list.append(row);
     }
     return list;
   }
   function pendingMessage(title, text, retry) {
     const body = make('div','panel__body verify');
-    body.append(make('p','hint',text));
-    if (retry) body.append(button('Check status','btn btn--ghost',retry));
-    window.Checkout.showPanel(4,title,body);
+    body.append(make('p','hint',t(text)));
+    if (retry) body.append(button(t('Check status'),'btn btn--ghost',retry));
+    window.Checkout.showPanel(4,t(title),body);
   }
   function show(slug, receipt) {
     remember(slug,receipt);
@@ -110,13 +110,12 @@
         ? ['DCard review required','A card may already be redeemed. Contact support with your order ID before making another payment.']
         : receipt.certificate && status==='MANUAL_REVIEW'
         ? ['DCard review requested','Your request is in the review queue. The check does not redeem your cards or confirm payment.']
-        : delayed ? ['Awaiting payment confirmation',
-        'We’re still checking your payment. You can safely close this page and return later.'] : copy[status];
+        : delayed ? ['Awaiting payment confirmation',copy.VERIFYING[1]] : copy[status];
       const mark=make('div','verify-mark');
       mark.append(icon(status==='PAID'?'check':pending?'clock':'help'));
       body.dataset.state=status;
       const content=make('div','verify-copy');
-      content.append(mark,make('p','hint',message));
+      content.append(mark,make('p','hint',t(message)));
       body.replaceChildren(content);
       if (pending) {
         const progress=make('ol','verify-progress');
@@ -124,20 +123,20 @@
           receipt.dcardDue ? 'Checking card values and wallet credit' :
           status==='PARTIALLY_PAID' ? 'Checking the remaining balance' :
           checking ? 'Checking for a matching transaction' : 'Waiting for a provider check';
-        const done=make('li','is-done','Payment request received');
+        const done=make('li','is-done',t('Payment request received'));
         done.prepend(icon('check'));
-        progress.append(done,make('li','is-current',progressText));
+        progress.append(done,make('li','is-current',t(progressText)));
         body.append(progress);
       }
       body.append(details(receipt,status));
-      if (offline) body.append(make('p','hint','Connection interrupted. Showing the last verified status.'));
-      if (pending || status==='MANUAL_REVIEW') body.append(button('Check status','btn btn--ghost',refresh));
-      const link=make('a','btn',slug?'Back to payment page':'Track my order');
+      if (offline) body.append(make('p','hint',t('Connection interrupted. Showing the last verified status.')));
+      if (pending || status==='MANUAL_REVIEW') body.append(button(t('Check status'),'btn btn--ghost',refresh));
+      const link=make('a','btn',t(slug?'Back to payment page':'Track my order'));
       link.href=slug ? '/int/p/'+encodeURIComponent(slug) : '/?order='+encodeURIComponent(receipt.order);
       body.append(link);
-      window.Checkout.showPanel(4,title,body);
+      window.Checkout.showPanel(4,t(title),body);
       const finalStep = document.querySelector('#steps li:last-child b');
-      if (finalStep) finalStep.textContent = status==='PAID' ? 'Done' : 'Review';
+      if (finalStep) finalStep.textContent = t(status==='PAID' ? 'Done' : 'Review');
     }
     render(false);
   }

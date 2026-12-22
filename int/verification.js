@@ -1,9 +1,29 @@
 (() => {
   'use strict';
-  const { make, button, auth } = window.FPI;
-  const date = value => new Date(value).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'});
+  const { make, button, auth, t, locale, lang } = window.FPI;
+  const date = value => new Date(value).toLocaleString(locale,{dateStyle:'medium',timeStyle:'short'});
   const money = (minor,currency) => (minor/100).toFixed(2)+' '+currency;
+  const bankReasons = {
+    missing_reference:'An incoming transfer has no payment code. Verify who sent it before linking it.',
+    multiple_transfers:'Several transfers have the same amount. Check the bank statement manually.',
+    possible_hold:'A possible transfer is still pending at the bank.',
+    no_matching_transfer:'No matching transfer in the statement for this payment window.',
+    reference_found:'A transfer has this payment code. Check the statement before taking further action.',
+    transfer_reserved:'This transfer is already linked to a payment.',
+    bank_hold:'The bank has not settled this transfer yet.',
+    bank_cooldown:'Wait 65 seconds after the last statement request and try again.',
+    daily_limit:'Daily statement limit reached.',
+    rejected:'Rejected by an administrator. The order was not marked as paid.',
+    operator_retry:'Recheck requested by an administrator.',
+    operator_matched:'An administrator linked a transfer from the bank statement.',
+    statement_truncated:'Incomplete bank statement. Review it manually.',
+    order_changed:'The order changed. Check its price and payment stage in the spreadsheet.'
+  };
+  const explain=reason=>t(bankReasons[reason] || reason.replaceAll('_',' '));
   const errors = {
+    ...bankReasons,
+    candidate_expired:'The selection expired or changed. Find the transfer again.',
+    bank_unavailable:'The bank statement is unavailable. Try again later.',
     disabled:'Verification is disabled on this deployment.',
     check_bank_first:'Check the bank connection before enabling automatic verification.',
     forbidden:'You do not have access to this account.',
@@ -33,14 +53,14 @@
 
   window.VerificationAdmin = async function(view, alive) {
     const tenant = 'studio';
-    view.lang = 'en';
+    view.lang = lang;
     const notice = make('p','notice notice--error');
     notice.setAttribute('role','alert');
     notice.hidden = true;
     const panel = make('div','verification-admin');
-    const reload = button('Refresh', 'btn btn--sm btn--ghost', () => run('dashboard'));
+    const reload = button(t('Refresh'), 'btn btn--sm btn--ghost', () => run('dashboard'));
     const header = make('div','item__head');
-    header.append(make('h2','view__title','Payment verification'),reload);
+    header.append(make('h2','view__title',t('Payment verification')),reload);
     view.replaceChildren(header,notice,panel);
     let saving=false;
     async function run(op, args={}) {
@@ -69,10 +89,11 @@
           notice.hidden=false;
           return;
         }
-        if(alive()) draw(result);
+        if(alive()) draw(result,args.id);
       } catch(err) {
         notice.hidden=false;
-        notice.textContent=errors[err.message] || 'Unable to update verification. Refresh to confirm the current status.';
+        notice.textContent=t(errors[err.message] || 'Unable to update verification. Refresh to confirm the current status.');
+        notice.scrollIntoView({block:'nearest'});
       } finally {
         panel.inert=false;
         panel.removeAttribute('aria-busy');
@@ -80,7 +101,7 @@
         reload.disabled=false;
       }
     }
-    function draw({settings,capabilities:cap,jobs,today}) {
+    function draw({settings,capabilities:cap,jobs,today,search},selected) {
       const info=make('div','provider-grid');
       function service(name,status,detail) {
         const node=make('section','provider-box');
@@ -164,18 +185,19 @@
         run('settings',Object.fromEntries(Object.entries(toggles).map(([k,node])=>[k,node.checked])));
       });
       const history=make('section','items');
-      history.append(make('h2','section__title','Verification history'));
+      history.append(make('h2','section__title',t('Verification history')));
       if(!jobs.length) history.append(make('p','hint','No payment requests yet.'));
-      jobs.forEach(job=>history.append(historyItem(job,(dc.cards || []).filter(c=>c.job===job.id))));
+      jobs.forEach(job=>history.append(historyItem(job,(dc.cards || []).filter(c=>c.job===job.id),
+        job.id===selected ? search : null)));
       panel.replaceChildren(info,controls,history);
     }
-    function historyItem(job,cards) {
+    function historyItem(job,cards,search) {
       const card=make('article','item verify-record');
       const title=make('div','item__head');
       title.append(make('strong','mono',job.order),make('span','status',job.status.replaceAll('_',' ')));
       card.append(title,make('p','',job.method+' · '+job.phase+' · '+money(job.due,job.currency)),
         make('p','hint',(job.dcardDue ? 'Credited '+job.dcardReceived/100+' of '+job.dcardDue/100+' DCoin'
-          : 'Received '+money(job.received,job.currency))+' · '+date(job.time)));
+          : t('Linked to order')+' '+money(job.received,job.currency))+' · '+date(job.time)));
       if(job.kind==='cert') {
         if(!job.dcardDue) card.append(make('p','hint','Preview only. No redemption or money received.'));
         if(job.dcardDue && job.status==='MANUAL_REVIEW')
@@ -193,17 +215,37 @@
           card.append(make('p','', 'DCard '+(i+1)+' · '+(labels[item.outcome]||'Not checked')+amount+expected+balance));
         });
       }
-      if(job.reason) card.append(make('p','hint',job.reason.replaceAll('_',' ')));
+      if(job.bank) card.append(make('p','hint',t('Transfer comment')+' · '+job.reference));
+      if(job.reason && !(job.status==='VERIFYING' && (job.candidate || search)))
+        card.append(make('p','hint',job.reason==='missing_reference' ? t(errors.candidate_expired) : explain(job.reason)));
       const timeline=make('details');
-      timeline.append(make('summary','','Activity · '+job.attempts+' check attempts'));
+      timeline.append(make('summary','',t('Activity · processing attempts: {count}',{count:job.attempts})));
       for(const event of job.events || []) timeline.append(make('p','hint',
-        date(event.at)+' · '+event.status.replaceAll('_',' ')+(event.reason?' · '+event.reason.replaceAll('_',' '):'')));
+        date(event.at)+' · '+event.status.replaceAll('_',' ')+(event.reason?' · '+explain(event.reason):'')));
       for(const delivery of job.delivery || []) timeline.append(make('p','hint',
         delivery.channel+' · '+(delivery.sent?'Delivered':delivery.error||'Queued')));
       card.append(timeline);
-      if(['PAID','FAILED','PROCESSING'].includes(job.status) || (job.dcardDue && job.status==='VERIFYING')) return card;
       const actions=make('div','form__actions');
       const review=(action,fields={})=>run('review',{id:job.id,action,...fields});
+      if(job.bank && job.kind==='card' && !job.received && (['VERIFYING','EXPIRED'].includes(job.status) ||
+          (job.status==='FAILED' && job.source==='rejected'))) {
+        if(job.candidate) {
+          const at=new Date(job.candidate.time*1000).toLocaleString(locale,{dateStyle:'medium',timeStyle:'medium'});
+          const amount=money(job.due,job.currency);
+          const box=make('section','provider-box');
+          box.append(make('strong','',amount+' · '+at),make('p','hint',explain('missing_reference')),
+            button(t('Link transfer'),'btn btn--sm',()=>{
+              if(window.confirm(t('Did you verify the sender and time in your bank? Link {amount} from {at} to order {order} and confirm this payment?',{amount,at,order:job.order})))
+                review('match',{candidate:job.candidate.id});
+            }));
+          card.append(box);
+        } else if(search) card.append(make('p','notice',explain(search)));
+        actions.append(button(t('Find transfer without code'),'btn btn--sm btn--ghost',()=>review('find')));
+      }
+      if(['PAID','FAILED','PROCESSING'].includes(job.status) || (job.dcardDue && job.status==='VERIFYING')) {
+        if(actions.childElementCount) card.append(actions);
+        return card;
+      }
       if(job.source) {
         if(tenant==='studio') actions.append(button('Retry order sync','btn btn--sm btn--ghost',()=>review('sync')));
         actions.append(button('Close after review','btn btn--sm btn--ghost',()=>{
@@ -213,7 +255,7 @@
         return card;
       }
       if(job.bank && Date.parse(job.expiresAt)>Date.now()) actions.append(
-        button('Recheck statement','btn btn--sm btn--ghost',()=>review('retry')));
+        button(t('Recheck statement'),'btn btn--sm btn--ghost',()=>review('retry')));
       const confirm=make('form','section');
       confirm.hidden=true;
       if(job.kind!=='cert') {
@@ -235,11 +277,11 @@
           if(window.confirm('Confirm receipt of '+money(job.due,job.currency)+' for order '+job.order+'?'))
             review('confirm',{transaction:tx.value.trim(),amount:amount.value.trim().replace(',','.')});
         });
-        actions.append(button('Review payment','btn btn--sm',()=>{confirm.hidden=!confirm.hidden;}));
+        actions.append(button(t('Review payment'),'btn btn--sm',()=>{confirm.hidden=!confirm.hidden;}));
       }
-      actions.append(button(job.dcardDue?'Close after review':'Reject','btn btn--ghost btn--sm',()=>{
+      actions.append(button(job.dcardDue?'Close after review':t('Reject'),'btn btn--ghost btn--sm',()=>{
         if(window.confirm(job.dcardDue ? 'Have you checked the wallet and resolved any partial or uncertain credit? Closing leaves the order unpaid and does not reverse activations.' :
-          'Reject this request and leave the order unpaid?')) review('reject');
+          t('Reject this request and leave the order unpaid?'))) review('reject');
       }));
       card.append(actions,confirm);
       return card;

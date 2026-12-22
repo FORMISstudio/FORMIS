@@ -368,7 +368,7 @@
     const cert = kind === 'cert';
     const form = make('form', 'field');
     const error = noticeNode('', 'notice--error');
-    const label = ticket ? (cert ? (ticket.dcardDue ? 'Redeem for '+ticket.dcardDue/100+' DCoin' : 'Request DCard check') : "I've paid") : t('I have paid');
+    const label = ticket && cert ? (ticket.dcardDue ? 'Redeem for '+ticket.dcardDue/100+' DCoin' : 'Request DCard check') : t('I have paid');
     const submit = make('button', 'btn', label);
     submit.type = 'submit';
     const entries = cert ? certificateFields(form, submit, error, 10, ticket.dcardDue) : () => ({});
@@ -467,8 +467,8 @@
     body.append(detailBlock(dueLabel, money(plan.due)));
     if (ticket?.bank) {
       variables.order = ticket.reference;
-      body.append(detailBlock('Transfer reference', ticket.reference),
-        make('p', 'hint', 'Copy this exact reference into the transfer comment. Use it only for this payment.'));
+      body.append(detailBlock(t('Transfer comment for automatic verification'), ticket.reference),
+        noticeNode(t('Paste only this code into the bank’s message to the recipient. Without it, we’ll need to verify the transfer manually.')));
     } else body.append(detailBlock(t('Payment reference (order number)'), id));
 
     if (kind === 'cert') {

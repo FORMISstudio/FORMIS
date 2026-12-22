@@ -106,6 +106,7 @@ async function admin(a,request,ctx) {
   const studioReady=!!(env.STUDIO_BRIDGE_URL && env.STUDIO_BRIDGE_SECRET?.length>=32);
   const telegram=Boolean(cfg.telegramChatId && env.TELEGRAM_BOT_TOKEN);
   const callbacks=Boolean(cfg.webhook && cfg.webhookSecret?.length>=32);
+  let search;
   if(a.op==='dcard') {
     await manageDcard(ctx,actor,a.action);
   } else if(a.op==='probe' || a.op==='registerWebhook') {
@@ -142,14 +143,35 @@ async function admin(a,request,ctx) {
     requireThat((!a.telegram || telegram) && (!a.callbacks || callbacks),'unconfigured',409);
     data=await rpc('settings',{...scope,enabled:isTrue(a.enabled),telegram:isTrue(a.telegram),callbacks:isTrue(a.callbacks)});
   } else if(a.op==='review') {
-    requireThat(uuid.test(a.id) && ['retry','confirm','reject','sync','close'].includes(a.action));
+    requireThat(uuid.test(a.id) && ['retry','confirm','reject','sync','close','find','match'].includes(a.action));
     const args={...scope,action:a.action,id:a.id};
-    if (a.action==='confirm') {
+    if (a.action==='find' || a.action==='match') {
+      requireThat(bank && studioReady,'check_bank_first',409);
+      args.binding=bank;
+      const j=await rpc('review',{...args,action:'inspect'});
+      requireThat(j?.binding===bank && allowsCountry(cfg,j.country),'cannot_apply',409);
+      args.snapshot=j.updated_at;
+      if (a.action==='find') {
+        const match=await readStatement(j,ctx);
+        args.candidate=match.candidate;
+        search=match.hint || match.reason || (match.pending ? 'bank_hold' : 'reference_found');
+      } else {
+        requireThat(uuid.test(a.candidate) && a.candidate===j.bank_candidate?.id &&
+          Date.parse(j.bank_candidate.until)>Date.now(),'candidate_expired',409);
+        args.candidate=a.candidate;
+        const {quote}=await bridge('quote',{order:j.number,slug:null,method:j.method,country:j.country},env,http);
+        requireThat(quote?.tenant===tenant && quote.key===j.order_key && quote.version===j.version &&
+          quote.kind===j.kind && quote.phase===j.phase && quote.currency===j.currency &&
+          quote.due===j.due,'order_changed',409);
+      }
+    } else if (a.action==='confirm') {
       requireThat(validTransactionId(a.transaction) && a.transaction.length>=3,'transaction_required');
       args.hash=txHash(a.transaction,env);
       args.amount=cents(a.amount);
     }
-    requireThat((await rpc('review',args))?.ok,'cannot_apply',409);
+    const result=await rpc('review',args);
+    requireThat(result?.ok,'cannot_apply',409);
+    if (search==='missing_reference' && !result.found) search='transfer_reserved';
     data=await rpc('dashboard',scope);
   }
   allow(data);
@@ -159,12 +181,24 @@ async function admin(a,request,ctx) {
   }
   const automaticActive=studioReady && data.settings.enabled && await automaticReady(ctx,bank);
   const dcard=await dcardPanel(ctx,actor);
-  return {...data,capabilities:{bank:configured,personalUsd:cfg.accountType==='personal',telegram,callbacks,studioReady,automaticActive,
+  return {...data,search,capabilities:{bank:configured,personalUsd:cfg.accountType==='personal',telegram,callbacks,studioReady,automaticActive,
     dailyLimit:dailyLimit(cfg),dcard}};
 }
 
 function dailyLimit(cfg) {
   return Number.isInteger(cfg?.dailyLimit) ? Math.min(240,Math.max(0,cfg.dailyLimit)) : 100;
+}
+
+// Scheduled and operator checks share the same account, time bounds and limits.
+async function readStatement(j,ctx) {
+  const cfg=ctx.map.studio;
+  const until=Math.min(Date.now(),Date.parse(j.expires_at),
+    j.status==='FAILED' ? Date.parse(j.updated_at) : Infinity);
+  const from=Math.floor(Date.parse(j.created_at)/1000), to=Math.floor(until/1000);
+  requireThat(from<to && await ctx.limit('statement/'+j.binding,1,65),'bank_cooldown',429);
+  requireThat(await ctx.rpc('budget',{tenant:j.tenant,max:dailyLimit(cfg)}),'daily_limit',429);
+  const rows=await monoGet('/personal/statement/'+cfg.account+'/'+from+'/'+to,cfg,ctx.env,ctx.http);
+  return reconcile(rows,j,ctx.env,until);
 }
 
 async function bankEvent(body, ctx) {
@@ -187,13 +221,8 @@ export async function processJob(j,ctx) {
     if(j.status!=='PROCESSING') {
       if(!j.enabled || !j.binding || binding(cfg,env)!==j.binding) return manual('binding_changed');
       if(Date.parse(j.expires_at)<=Date.now()) return defer(j.received?'MANUAL_REVIEW':'EXPIRED','window_closed');
-      const from=Math.floor(Date.parse(j.created_at)/1000), to=Math.floor(Date.now()/1000);
-      if(from>=to || !await ctx.limit('statement/'+j.binding,1,65))
-        return defer(j.status,'bank_cooldown',70);
       if (!allowsCountry(cfg,j.country)) return manual('country_review');
-      if (!await rpc('budget',{tenant:j.tenant,max:dailyLimit(cfg)})) return manual('daily_limit');
-      const rows=await monoGet('/personal/statement/'+cfg.account+'/'+from+'/'+to,cfg,env,http);
-      const match=reconcile(rows,j,env);
+      const match=await readStatement(j,ctx);
       if(match.pending) return defer(j.status,'bank_hold');
       j=await rpc('record',{...scope,...match});
       if(!j || j.status!=='PROCESSING') return;
@@ -215,7 +244,8 @@ export async function processJob(j,ctx) {
     await rpc('commit',{...scope,applied});
   } catch(e) {
     const reason=e instanceof Problem ? e.message : 'provider_unavailable';
-    if(['bank_access_revoked','order_changed','studio_unconfigured','studio_unconfirmed'].includes(reason) ||
+    if(reason==='bank_cooldown') return defer(j.status,reason,70);
+    if(['bank_access_revoked','daily_limit','order_changed','studio_unconfigured','studio_unconfirmed'].includes(reason) ||
         j.attempts>=10 || Date.parse(j.expires_at)<=Date.now()) return manual(reason);
     return defer(j.status,reason,Math.min(1800,90*j.attempts));
   }
