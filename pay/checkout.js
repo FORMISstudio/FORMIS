@@ -287,9 +287,9 @@
     consent.type='checkbox';
     consent.required=true;
     const label=make('label','hint');
-    label.append(consent,due
-      ? ' I own these cards and authorize FORMIS to redeem them on the studio’s Donatov.net account for this order. Each activation is final.'
-      : ' I own these codes and authorize FORMIS to check the face value on Donatov.net through a cloud browser without redeeming them.');
+    label.append(consent, ' ', t(due
+      ? 'I own these cards and authorize FORMIS to redeem them on the studio’s Donatov.net account for this order. Each activation is final.'
+      : 'I own these codes and authorize FORMIS to check the face value on Donatov.net through a cloud browser without redeeming them.'));
     consent.addEventListener('change',update);
 
     function entries() {
@@ -303,12 +303,13 @@
     function update() {
       const items = entries();
       const sum = items.reduce((cents, item) => cents + Math.round(item.amount * 100), 0);
-      total.textContent = due ? 'Entered '+sum/100+' of '+due/100+' DCoin'
-        + (sum<due ? ' · '+(due-sum)/100+' remaining' : sum>due ? ' · '+(sum-due)/100+' over' : ' · Total matches')
-        : 'Declared total · '+sum/100+' DCoin';
+      const difference = Math.abs(due - sum) / 100;
+      total.textContent = due ? t('Entered: {sum} of {due}', { sum: sum / 100, due: due / 100 }) + ' DCoin · '
+        + t(sum < due ? '{difference} remaining' : sum > due ? '{difference} over' : 'Total matches', { difference })
+        : t('Declared total · {sum} DCoin', { sum: sum / 100 });
       const duplicate=new Set(items.map(item=>item.code.toUpperCase()).filter(Boolean)).size<items.filter(item=>item.code).length;
       error.hidden=!duplicate;
-      error.textContent=duplicate?'Remove duplicate codes.':'';
+      error.textContent=duplicate?t('Remove duplicate codes.'):'';
       submit.disabled = !consent.checked || duplicate || (!!due && due!==sum) || items.some(item=>!item.code || item.amount<=0);
       add.disabled = rows.children.length >= limit;
     }
@@ -351,7 +352,7 @@
     }
 
     add.addEventListener('click', addRow);
-    form.append(make('p', 'label', 'DCard code and face value in DCoin'), rows, total, add, label, error, submit);
+    form.append(make('p', 'label', t('DCard code and face value in DCoin')), rows, total, add, label, error, submit);
     addRow();
     return () => ({items:entries(),consent:consent.checked && due ? 'redeem-v1' : undefined});
   }
@@ -374,7 +375,7 @@
     const cert = kind === 'cert';
     const form = make('form', 'field');
     const error = noticeNode('', 'notice--error');
-    const label = ticket && cert ? (ticket.dcardDue ? 'Redeem for '+ticket.dcardDue/100+' DCoin' : 'Request DCard check') : t('I have paid');
+    const label = ticket && cert ? (ticket.dcardDue ? t('Redeem for {amount} DCoin', { amount: ticket.dcardDue / 100 }) : t('Request DCard check')) : t('I have paid');
     const submit = make('button', 'btn', label);
     submit.type = 'submit';
     const entries = cert ? certificateFields(form, submit, error, 10, ticket.dcardDue) : () => ({});
@@ -471,7 +472,7 @@
       return;
     }
     wait.remove();
-    const dueLabel = plan.phase === 'deposit' ? t('Deposit to pay ({percent}%)', { percent: plan.percent })
+    const dueLabel = plan.phase === 'deposit' && plan.percent != null ? t('Deposit to pay ({percent}%)', { percent: plan.percent })
       : plan.phase === 'final' ? t('Remaining balance to pay') : t('Amount to pay');
     if (ticket?.exchange) {
       const {rate,day}=ticket.exchange;
@@ -492,8 +493,11 @@
 
     if (kind === 'cert') {
       if(ticket.dcardDue) {
-        body.append(detailBlock('Required for this payment',ticket.dcardDue/100+' DCoin'),
-          noticeNode('1 RUB = 1 DCoin. FORMIS will verify and redeem each card in order. If one fails, earlier cards may already be redeemed. Contact support before trying again.'));
+        const required = detailBlock(t('Required for this payment'), ticket.dcardDue/100+' DCoin');
+        if (plan.cards?.length && plan.cards.reduce((sum, value) => sum + value, 0) * 100 === ticket.dcardDue) {
+          required.append(make('p', 'hint', t('Suggested cards · {cards} DCoin', { cards: plan.cards.join(' + ') })));
+        }
+        body.append(required, noticeNode(t('1 RUB = 1 DCoin. FORMIS will verify and redeem each card in order. If one fails, earlier cards may already be redeemed. Contact support before trying again.')));
       } else body.append(noticeNode('A DCard check does not pay for this order. No codes will be redeemed. Do not purchase a card for this check.'));
     } else if (url) {
       const link = make('a', 'btn', kind === 'cert' ? t('Open gift card shop') : t('Open payment page'));

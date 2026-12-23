@@ -285,7 +285,7 @@ function createField(label, control) {
   return field;
 }
 
-function createSuccess(messenger, code) {
+function createSuccess(messenger, code, promo, rubPlan) {
   const success = createElement('div', 'success');
   const pay = createElement('a', 'button form__submit', 'Pay deposit');
   const number = createElement('div', 'order-number');
@@ -303,11 +303,14 @@ function createSuccess(messenger, code) {
   number.append(createElement('span', 'card__price', `Order number: ${code}`), copy);
 
   pay.href = `/pay/?order=${encodeURIComponent(code)}`;
+  const russia = promo !== 'applied' ? 'The deposit for Russia is 50%.'
+    : rubPlan ? `In Russia, the discounted total rounds down to ₽${rubPlan.total} for DCard payments. Pay ₽${rubPlan.deposit} now and ₽${rubPlan.remaining} on completion.`
+    : 'For Russia, check FORMIS Pay before buying any gift cards.';
 
   success.append(
     createElement('h3', 'card__title', 'Request sent'),
     number,
-    createElement('p', 'card__text', 'Work starts after a deposit of 40% of the total (50% for Russia). The deposit is non-refundable. Orders without a deposit are cancelled after 5 days.'),
+    createElement('p', 'card__text', `The standard deposit is 40%. ${russia} Work starts after the non-refundable deposit. Unpaid orders expire after 5 days.`),
     pay,
     createElement('p', 'card__text', `Save this number, you will need it to pay and check your order. We will contact you in ${messenger} once we review your request. It may take a little time, but we always reply.`)
   );
@@ -387,7 +390,7 @@ function renderOrder() {
   const trap = createElement('input', 'form__trap');
   const error = createElement('p', 'form__error');
   const submit = createElement('button', 'button form__submit', 'Send request');
-  const hint = createElement('p', 'form__hint', 'After you send the form, we will contact you in the messenger you chose. Work starts after a deposit of 40% (50% for Russia). The deposit is non-refundable.');
+  const hint = createElement('p', 'form__hint', 'We’ll contact you in your chosen messenger. The non-refundable deposit is 40% or 50% in Russia. With a promo code in Russia, we round the discounted total down to a multiple of ₽500 and take the larger share first if the split is uneven.');
 
   trap.type = 'text';
   trap.tabIndex = -1;
@@ -440,8 +443,8 @@ function renderOrder() {
     submit.textContent = 'Sending…';
 
     try {
-      const { code, promo: promoStatus, discount } = await post(data);
-      const view = createSuccess(data.messenger, code);
+      const { code, promo: promoStatus, discount, rubPlan } = await post(data);
+      const view = createSuccess(data.messenger, code, promoStatus, rubPlan);
 
       if (promoStatus === 'applied') {
         view.append(createElement('p', 'card__text', `Promo code applied: -${discount}%`));

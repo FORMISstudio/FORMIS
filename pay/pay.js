@@ -36,8 +36,8 @@ function renderSummary(reported = false) {
 
   if (plan?.total) {
     list.append(
-      summaryRow(t('Total'), formatMoney(plan.total, plan.currency), 'summary__amount'),
-      summaryRow(t('Deposit ({percent}%)', { percent: plan.percent }), formatMoney(plan.deposit, plan.currency)),
+      summaryRow(t(plan.promoDiscount ? 'Total after discount' : 'Total'), formatMoney(plan.total, plan.currency), 'summary__amount'),
+      summaryRow(plan.percent == null ? t('Deposit') : t('Deposit ({percent}%)', { percent: plan.percent }), formatMoney(plan.deposit, plan.currency)),
       summaryRow(t('Remaining'), formatMoney(plan.remaining, plan.currency))
     );
   } else {
@@ -88,6 +88,15 @@ async function loadMethods(auto = false) {
 
   if (data.country) state.country = countries.find((item) => item.code === data.country) || { code: data.country, name: data.country };
 
+  if (data.plan.reason === 'promo_split') {
+    state.plan = null;
+    renderSummary();
+    const body = make('div', 'panel__body');
+    body.append(noticeNode(t('This amount cannot be split into two DCard payments. Contact us before buying certificates.'), 'notice--error'),
+      window.PayUI.button(t('Change country'), 'btn btn--ghost', renderCountryStep));
+    showPanel(3, t('Payment method'), body);
+    return true;
+  }
   state.plan = data.plan;
   renderSummary();
 
