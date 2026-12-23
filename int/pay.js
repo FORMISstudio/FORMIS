@@ -117,6 +117,7 @@
     const status = make('span', `status ${done ? 'status--paid' : 'status--unpaid'}`, label);
 
     list.append(summaryRow(t('Order'), state.id), summaryRow(t('Client'), state.order.client || '—'));
+    if (state.order.description) list.append(summaryRow(t('Order description'), state.order.description, 'order-api__description'));
 
     if (plan.total !== null && plan.total !== undefined) {
       list.append(summaryRow(t('Total'), money(plan.total), 'summary__amount'));

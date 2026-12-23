@@ -630,7 +630,7 @@
     if (a === 'p') {
       const project = app.projects.find((item) => item.id === b);
       if (project) {
-        const tab = ['orders', 'methods', 'countries', 'reports', 'verification', 'settings'].includes(c) ? c : 'orders';
+        const tab = ['orders', 'integration', 'methods', 'countries', 'reports', 'verification', 'settings'].includes(c) ? c : 'orders';
         return mount({ project }, (board, alive) => projectView(board, alive, project, tab, d));
       }
     }
@@ -999,6 +999,7 @@
     const nav = make('nav', 'nav');
     [
       ['orders', t('Orders')],
+      ['integration', t('Integration')],
       ['methods', t('Payment methods')],
       ['countries', t('Countries')],
       ['reports', t('Payments to check')],
@@ -1022,7 +1023,7 @@
     board.replaceChildren(head, view);
     nav.querySelector('[aria-current]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 
-    const views = { orders: ordersTab, methods: methodsTab, countries: countriesTab, reports: reportsTab,
+    const views = { orders: ordersTab, integration: integrationTab, methods: methodsTab, countries: countriesTab, reports: reportsTab,
       verification: verificationPreview, settings: settingsTab };
     await views[tab](view, alive, project, sub);
   }
@@ -1035,6 +1036,137 @@
       make('p', 'hint', t('Automatic payment verification is coming to Int. You can still review payments manually.')),
       link(t('Payments to check'), `#/p/${project.id}/reports`, 'btn btn--sm btn--ghost'));
     view.replaceChildren(card);
+  }
+
+  // ---------- Server integration ----------
+
+  async function integrationTab(view, alive, project) {
+    const endpoint = window.location.origin + '/api/int/orders';
+    const call = (action, revision = null) => rpc('int_order_key', {
+      p_project: project.id, p_action: action, p_revision: revision
+    });
+    const info = await call('status').catch(err => {
+      if (err.code === 'PGRST202') return null;
+      throw err;
+    });
+    if (!alive()) return;
+    if (!info) {
+      view.replaceChildren(notice(t('Order integration needs a database update. Contact FORMIS.'), 'notice--error'));
+      return;
+    }
+    const intro = make('div', 'order-api__intro');
+    intro.append(make('h2', 'view__title', t('Automatic order creation')),
+      make('p', 'hint', t('Your server sends a purchase to Int and gets a payment link. You still confirm payments manually.')));
+    const keyBox = make('section', 'section');
+    const error = notice('', 'notice--error');
+    let working = false;
+    async function change(action, revision) {
+      if (working) return;
+      const revoke = action === 'revoke';
+      if (action !== 'create' && !await confirmDialog({
+        title: t(revoke ? 'Revoke this key?' : 'Replace this key?'),
+        text: t('The current key will stop working immediately. Existing orders and payment links will stay available.'),
+        confirm: t(revoke ? 'Revoke key' : 'Replace key'), danger: true
+      })) return;
+      if (!alive() || working) return;
+      working = true;
+      keyBox.inert = true;
+      error.hidden = true;
+      try {
+        const result = await call(action, revision);
+        if (!alive()) return;
+        if (result.error === 'stale_key') {
+          toast(t('The key changed in another tab. Check its current status.'), true);
+          render();
+        } else {
+          drawKey(result);
+        }
+      } catch (err) {
+        if (alive() && !handleFatal(err)) showError(error, err);
+      } finally {
+        working = false;
+        keyBox.inert = false;
+      }
+    }
+    function drawKey({ enabled, key, suffix, issuedAt, revision }) {
+      const header = make('div', 'item__head');
+      header.append(make('h3', 'section__title', t('Server key')),
+        statusPill(enabled ? t('Active') : t('Not created'), enabled ? 'paid' : 'muted'));
+      keyBox.replaceChildren(header);
+      if (key) {
+        const secret = make('div', 'order-api__secret');
+        const value = input(key, { autocomplete: 'off' });
+        value.readOnly = true;
+        value.setAttribute('aria-label', t('New server key'));
+        value.classList.add('mono');
+        const row = make('div', 'field__row');
+        row.append(value, copyButton(key, t('Copy key'), 'btn btn--sm'));
+        secret.append(make('p', 'hint', t('Save this key now. It will only be shown once.')), row,
+          button(t('I saved the key'), 'link-btn', () => secret.remove()));
+        keyBox.append(secret);
+      }
+      if (enabled) keyBox.append(make('p', 'mono', 'fpi_••••••' + suffix + ' · ' + fmtDate(issuedAt)));
+      keyBox.append(make('p', 'hint', t('This key can only create orders for this page. Store it on your server. Never put it in a website script or a mobile app.')));
+      const actions = make('div', 'item__actions');
+      if (enabled) {
+        actions.append(button(t('Replace key'), 'btn btn--sm btn--ghost', () => change('rotate', revision)),
+          button(t('Revoke key'), 'btn btn--sm btn--danger', () => change('revoke', revision)));
+      } else actions.append(button(t('Create key'), 'btn btn--sm', () => change('create')));
+      keyBox.append(actions, error);
+    }
+    drawKey(info);
+    const guide = make('section', 'section');
+    const address = make('div', 'detail__row');
+    address.append(make('span', 'status', 'POST'), make('div', 'detail__value', endpoint), copyButton(endpoint));
+    const sample = JSON.stringify({ externalId: 'purchase-1042', amount: '25.00', currency: project.currency,
+      client: 'Alex', description: t('Example order'), depositPercent: 100,
+      fields: { Email: 'alex@example.com', [t('City')]: 'Kyiv' } }, null, 2);
+    const curl = 'curl "' + endpoint + '" \\\n' +
+      '  -H "Authorization: Bearer $FORMIS_INT_KEY" \\\n' +
+      '  -H "Content-Type: application/json" \\\n' +
+      "  --data '" + sample + "'";
+    const node = `// ${t('Run on your server with a saved purchase and a price from your database.')}
+async function getPaymentUrl(purchase) {
+  const response = await fetch("${endpoint}", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + process.env.FORMIS_INT_KEY,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      externalId: String(purchase.id),
+      amount: purchase.total,
+      currency: "${project.currency}",
+      client: purchase.name,
+      description: purchase.title,
+      fields: {
+        Email: purchase.email,
+        "${t('City')}": purchase.city
+      }
+    })
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data.paymentUrl;
+}`;
+    const code = make('pre', 'order-api__code', node);
+    const sampleHeader = make('div', 'item__head');
+    const tools = make('div', 'item__actions');
+    const language = select([['node','Node.js'], ['curl','cURL']], 'node');
+    language.classList.add('input--sm', 'order-api__language');
+    language.setAttribute('aria-label', t('Example format'));
+    language.addEventListener('change', () => { code.textContent = language.value === 'node' ? node : curl; });
+    tools.append(language, copyButton(() => code.textContent, t('Copy example'), 'btn btn--sm btn--ghost'));
+    sampleHeader.append(make('h3', 'section__title', t('Example request')), tools);
+    guide.append(sampleHeader, address,
+      make('p', 'hint', t('Map the name to client. Send extra form answers in fields. Only you can see these answers in the order.')),
+      make('p', 'hint', t('Never send passwords, card details or verification codes.')),
+      code,
+      make('p', 'hint', t('Use a unique externalId per purchase. Retry with the same data to get the original link.')),
+      make('p', 'hint', t('Send amount in {currency}. Client and description are optional. The buyer sees the description. Without depositPercent the page default applies ({percent}%).',
+        { currency: project.currency, percent: project.deposit_percent || 100 })),
+      make('p', 'hint', t('Open paymentUrl for the buyer. A successful request creates an order and does not confirm payment.')));
+    view.replaceChildren(intro, keyBox, guide);
   }
 
   // ---------- Orders ----------
@@ -1053,7 +1185,11 @@
     }
 
     const [orders, methods] = await Promise.all([
-      db.select('orders', `select=*&project_id=eq.${project.id}&order=created_at.desc&limit=1000`),
+      db.select('orders', `select=id,number,client,total,stage,deposit_percent,paid,deposit_paid,created_at,external_id,order_description&project_id=eq.${project.id}&order=created_at.desc&limit=1000`)
+        .catch(err => {
+          if (!['42703', 'PGRST204'].includes(err.code)) throw err;
+          return db.select('orders', `select=*&project_id=eq.${project.id}&order=created_at.desc&limit=1000`);
+        }),
       db.select('methods', `select=id,enabled&project_id=eq.${project.id}`),
     ]);
     if (!alive()) return;
@@ -1078,7 +1214,7 @@
     }
 
     const toolbar = make('div', 'toolbar');
-    const search = input('', { placeholder: t('Search by order or client'), small: true });
+    const search = input('', { placeholder: t('Search by number, client or external ID'), small: true });
     search.type = 'search';
     const filter = select(
       [
@@ -1115,7 +1251,8 @@
         const phase = orderPhase(order, project);
         if (mode === 'due' && !['deposit', 'final', 'full'].includes(phase)) return false;
         if (mode !== 'all' && mode !== 'due' && phase !== mode) return false;
-        return !query || order.number.toLowerCase().includes(query) || order.client.toLowerCase().includes(query);
+        return !query || [order.number, order.client, order.external_id, order.order_description]
+          .some(value => value?.toLowerCase().includes(query));
       });
 
       tbody.replaceChildren(
@@ -1125,6 +1262,7 @@
           const [label, kind] = PHASES[orderPhase(order, project)];
           const numberCell = make('td', 'mono');
           numberCell.append(link(order.number, href));
+          if (order.external_id) numberCell.append(make('div', 'hint', order.external_id));
           const statusCell = make('td');
           statusCell.append(statusPill(label, kind));
           row.append(
@@ -1218,6 +1356,26 @@
       const head = make('div', 'item__head');
       head.append(make('p', 'view__title mono', order.number), statusPill(label, kind));
       parts.push(head);
+      if (order.external_id) {
+        const source = make('div', 'section');
+        source.append(make('h3', 'section__title', t('Order from integration')));
+        const answers = make('dl', 'order-api__answers');
+        const answer = (list, name, value) => {
+          const row = make('div');
+          row.append(make('dt', 'hint', name), make('dd', '', String(value)));
+          list.append(row);
+        };
+        answer(answers, t('External ID'), order.external_id);
+        if (order.order_description) answer(answers, t('Order description'), order.order_description);
+        source.append(answers);
+        if (Object.keys(order.order_fields || {}).length) {
+          const fields = make('dl', 'order-api__answers');
+          source.append(make('p', 'label', t('Form answers · visible only to you')), fields);
+          for (const [name, value] of Object.entries(order.order_fields))
+            answer(fields, name, typeof value === 'boolean' ? t(value ? 'Yes' : 'No') : value);
+        }
+        parts.push(source);
+      }
 
       const share = make('div', 'section');
       const url = publicUrl(project, order.number);

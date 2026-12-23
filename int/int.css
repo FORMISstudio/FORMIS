@@ -189,6 +189,33 @@
 .empty .hint { max-width: 580px; }
 .empty .btn { margin-top: 6px; }
 .code-box { background: var(--soft); border-color: var(--edge); }
+.order-api__intro, .order-api__secret { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; }
+.order-api__secret { padding: 13px; border-radius: 12px; background: var(--soft); }
+.order-api__secret .link-btn { justify-self: start; }
+.order-api__secret .input { min-width: 0; }
+.order-api__code {
+  margin: 0;
+  padding: clamp(13px, 2vw, 20px);
+  background: #191919;
+  color: #f7f7f7;
+  border-radius: 12px;
+  font: 13px/1.65 Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.order-api__answers { display: grid; gap: 10px; }
+.order-api__answers > div { display: grid; grid-template-columns: 32% minmax(0,1fr); gap: 12px; }
+.order-api__answers dd { margin: 0; white-space: pre-wrap; user-select: text; }
+.order-api__answers dd, .order-api__answers dt, .order-api__description, .table td .hint { overflow-wrap: anywhere; }
+.order-api__answers + .label { padding-top: 12px; border-top: 1px solid var(--line); }
+.order-api__language { width: auto; min-width: 110px; }
+.table td .hint { max-width: 24ch; font-size: 12px; line-height: 1.45; }
+@media (max-width: 520px) {
+  .order-api__answers > div { grid-template-columns: minmax(0,1fr); gap: 3px; }
+  .order-api__secret .field__row { flex-direction: column; align-items: stretch; }
+  .order-api__secret .input { flex: none; }
+}
 .editor {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(295px, 42%);
