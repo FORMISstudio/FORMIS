@@ -13,9 +13,10 @@
     reference_found:'A transfer has this payment code. Check the statement before taking further action.',
     transfer_reserved:'This transfer is already linked to a payment.',
     amount_matched:'Automatically matched by exact UAH amount and transfer time.',
+    hold_matched:'Matched by exact amount and time while mono reported hold=true. Check any later reversal manually.',
     amount_order_conflict:'Another order could match this transfer. Verify the sender before linking it.',
     amount_outside_window:'The transfer was more than 15 minutes from the payment request. Check it manually.',
-    bank_hold:'The bank has not settled this transfer yet.',
+    bank_hold:'mono reported hold=true. This transfer was not automatically confirmed.',
     bank_cooldown:'Statement requests are spaced 65 seconds apart. Active checks will resume automatically.',
     daily_limit:'Daily statement limit reached.',
     rejected:'Rejected by an administrator. The order was not marked as paid.',
@@ -185,13 +186,23 @@
       if(currency==='UAH' && Object.hasOwn(settings,'amount_auto_from')) {
         setting('amountAuto',t('Auto-confirm UAH transfers without a comment'),connected && cap.studioReady,
           !!settings.amount_auto_from);
+        controls.append(make('p','hint',t('New payments only. One order and one transfer must match within 15 minutes of “I have paid”. An unrelated transfer for the same amount could be credited.')));
+        if(Object.hasOwn(settings,'hold_auto_from')) {
+          setting('holdAuto',t('Accept matching UAH transfers with hold=true'),connected && cap.studioReady,
+            !!settings.hold_auto_from);
+          controls.append(make('p','hint',t('New requests only. An exact match can be confirmed before hold clears. A later reversal will not reopen the order.')));
+        }
         const sync=()=>{
           toggles.amountAuto.disabled=!connected || !cap.studioReady || !toggles.enabled.checked;
           if(toggles.amountAuto.disabled) toggles.amountAuto.checked=false;
+          if(toggles.holdAuto) {
+            toggles.holdAuto.disabled=!toggles.amountAuto.checked;
+            if(toggles.holdAuto.disabled) toggles.holdAuto.checked=false;
+          }
         };
         toggles.enabled.addEventListener('change',sync);
+        toggles.amountAuto.addEventListener('change',sync);
         sync();
-        controls.append(make('p','hint',t('New payments only. One order and one settled transfer must match within 15 minutes of “I have paid”. An unrelated transfer for the same amount could be credited.')));
       }
       setting('telegram','Telegram notifications',cap.telegram);
       setting('callbacks','Signed confirmation webhooks',cap.callbacks);
@@ -274,7 +285,7 @@
             for(const entry of inspection.entries) {
               box.append(make('p','',at(entry.time)+' · '+money(job.due,job.currency)+' · hold='+entry.hold));
             }
-            box.append(make('p','hint',t('Only hold=false entries can be linked automatically. An amount match does not identify the sender.')));
+            box.append(make('p','hint',t('This search does not confirm payment. An amount match does not identify the sender.')));
             card.append(box);
           }
           actions.append(button(t('Find transfer without code'),'btn btn--sm btn--ghost',()=>review('find')));

@@ -207,7 +207,7 @@ export function verifyBankSignature(raw, headers, sync) {
 }
 
 // Webhooks are wake-up hints. Only a statement obtained with the bound credentials is evidence.
-export function reconcile(rows, job, env, now = Date.now(), {inspect=false}={}) {
+export function reconcile(rows, job, env, now = Date.now(), {inspect=false,allowHold=false}={}) {
   requireThat(Array.isArray(rows), 'bank_unavailable', 503);
   if (rows.length >= 500) return { credits:[], reason:'statement_truncated' };
   const credits = new Map();
@@ -216,6 +216,7 @@ export function reconcile(rows, job, env, now = Date.now(), {inspect=false}={}) 
   const end = Math.floor(Math.min(now,Date.parse(job.expires_at))/1000);
   let reason;
   const held = new Set();
+  let referencedHold;
   for (const tx of rows) {
     const comment = typeof tx?.comment === 'string' ? tx.comment.trim().toUpperCase() : '';
     const valid=validTransactionId(tx?.id) && Number.isSafeInteger(tx.amount) && tx.amount>0 &&
@@ -230,7 +231,11 @@ export function reconcile(rows, job, env, now = Date.now(), {inspect=false}={}) 
     }
     if (!comment.includes(job.reference)) continue;
     if (comment !== job.reference) { reason='ambiguous_reference'; continue; }
-    if (tx.hold === true) { reason='unsettled_transfer'; continue; }
+    if (tx.hold === true) {
+      if (valid && tx.amount===Number(job.due)) referencedHold=tx;
+      reason='unsettled_transfer';
+      continue;
+    }
     if (tx.hold !== false || !valid) {
       reason='transaction_mismatch'; continue;
     }
@@ -240,6 +245,24 @@ export function reconcile(rows, job, env, now = Date.now(), {inspect=false}={}) 
     credits.set(hash,{hash,amount:tx.amount,time:tx.time});
   }
   const list=[...credits.values()];
+  // A single held credit may be proposed only by the scheduled studio worker.
+  // It is never a direct credit or a manual selection. SQL rechecks the policy,
+  // the time, competing orders and the global transaction reservation.
+  if (allowHold && !inspect && job.tenant==='studio' && job.currency==='UAH' &&
+      job.kind==='card' && job.method==='card' && job.status==='VERIFYING' &&
+      job.started_at && !job.decision && !Number(job.received) && !list.length &&
+      (!reason || reason==='unsettled_transfer')) {
+    const tx=referencedHold || held.values().next().value;
+    if (tx && !rows.some(other=>other!==tx && (
+      other?.id===tx.id ||
+      (other?.currencyCode===tx.currencyCode && other.amount===tx.amount &&
+        other.time>=start && other.time<=end) ||
+      (typeof other?.comment==='string' && other.comment.toUpperCase().includes(job.reference))
+    ))) {
+      return {credits:[],hint:referencedHold?'bank_hold':'possible_hold',
+        holdCandidate:{hash:txHash(tx.id,env),amount:tx.amount,time:tx.time}};
+    }
+  }
   if (reason==='unsettled_transfer' && !list.length) return {credits:[], pending:true};
   if (list.reduce((sum,t)=>sum+t.amount,0)<Number(job.received)) reason='statement_changed';
   if (!reason && !list.length) {

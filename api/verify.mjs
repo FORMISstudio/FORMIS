@@ -168,6 +168,11 @@ async function admin(a,request,ctx) {
       args.amountAuto=a.amountAuto;
       args.binding=bank;
     }
+    if(a.holdAuto!==undefined) {
+      requireThat(typeof a.holdAuto==='boolean' && Object.hasOwn(data.settings,'hold_auto_from'),'unconfigured',409);
+      if(a.holdAuto) requireThat(args.amountAuto===true && cfg.currency==='UAH','check_bank_first',409);
+      args.holdAuto=a.holdAuto;
+    }
     data=await rpc('settings',args);
   } else if(a.op==='review') {
     requireThat(uuid.test(a.id) && ['retry','confirm','reject','sync','close','find','match'].includes(a.action));
@@ -252,7 +257,7 @@ export async function processJob(j,ctx) {
       if(!j.enabled || !j.binding || binding(cfg,env)!==j.binding) return manual('binding_changed');
       if(Date.parse(j.expires_at)<=Date.now()) return defer(j.received?'MANUAL_REVIEW':'EXPIRED','window_closed');
       if (!allowsCountry(cfg,j.country)) return manual('country_review');
-      const match=await readStatement(j,ctx);
+      const match=await readStatement(j,ctx,{allowHold:j.hold_enabled===true});
       if(match.pending) return defer(j.status,'bank_hold');
       j=await rpc('record',{...scope,...match});
       if(!j || j.status!=='PROCESSING') return;
