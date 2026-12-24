@@ -1,11 +1,10 @@
 'use strict';
 
-const { config, get, post, maskClient } = window.FormisStudio;
+const { config, get, post, maskClient, loadSheet } = window.FormisStudio;
 
 const modal = document.getElementById('modal');
 const modalTitle = document.getElementById('modal-title');
 const modalBody = document.getElementById('modal-body');
-const sheetCache = {};
 const params = new URLSearchParams(location.search);
 let pendingOrder = '';
 let pendingTemplate = '';
@@ -32,7 +31,7 @@ const sections = {
   about: { title: 'About us', render: renderAbout },
   pricing: { title: 'Pricing', render: renderPricing },
   pay: { title: 'Pay for an order', render: renderPay },
-  guides: { title: 'Instructions', render: renderGuides },
+  guides: { title: 'Instructions', href: '/doc' },
   contact: { title: 'Contact us', render: renderContact }
 };
 
@@ -41,65 +40,6 @@ function createElement(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
-}
-
-function parseCsv(text) {
-  const rows = [];
-  let row = [];
-  let cell = '';
-  let quoted = false;
-
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-
-    if (quoted) {
-      if (char === '"' && text[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else if (char === '"') {
-        quoted = false;
-      } else {
-        cell += char;
-      }
-    } else if (char === '"') {
-      quoted = true;
-    } else if (char === ',') {
-      row.push(cell);
-      cell = '';
-    } else if (char === '\n' || char === '\r') {
-      if (char === '\r' && text[i + 1] === '\n') i++;
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = '';
-    } else {
-      cell += char;
-    }
-  }
-
-  if (cell || row.length) {
-    row.push(cell);
-    rows.push(row);
-  }
-
-  return rows;
-}
-
-async function loadSheet(name) {
-  if (sheetCache[name]) return sheetCache[name];
-
-  const url = `https://docs.google.com/spreadsheets/d/${config.sheets[name]}/gviz/tq?tqx=out:csv`;
-  const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
-  if (!response.ok) throw new Error('Sheet request failed');
-
-  const [headers = [], ...rows] = parseCsv(await response.text());
-  const keys = headers.map((header) => header.trim().toLowerCase());
-
-  sheetCache[name] = rows
-    .map((row) => Object.fromEntries(keys.map((key, index) => [key, (row[index] || '').trim()])))
-    .filter((record) => Object.values(record).some(Boolean));
-
-  return sheetCache[name];
 }
 
 function safeUrl(value) {
@@ -184,43 +124,6 @@ async function renderWork() {
 
     return card;
   }, 'Our work will appear here soon.');
-}
-
-async function renderGuides(slug) {
-  const records = await loadSheet('guides');
-  if (slug) {
-    const item = records.find(({ title }) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') === slug);
-    if (item) return createGuide(item);
-  }
-
-  return createCards(records, (item) => {
-    const card = createElement('button', 'card card--button');
-    card.type = 'button';
-    card.append(
-      createElement('h3', 'card__title', item.title),
-      createElement('p', 'card__link', 'Read guide')
-    );
-    card.addEventListener('click', () => {
-      modalBody.replaceChildren(createGuide(item));
-      modalBody.scrollTop = 0;
-      modalBody.querySelector('.guide__back').focus({ preventScroll: true });
-    });
-    return card;
-  }, 'Instructions will appear here soon.');
-}
-
-function createGuide(item) {
-  const article = createElement('article', 'guide');
-  const back = createElement('button', 'guide__back', '← All instructions');
-  const text = createElement('div', 'modal__text');
-
-  back.type = 'button';
-  back.addEventListener('click', () => openSection('guides'));
-
-  item.text.split(/\n+/).forEach((line) => text.append(createElement('p', '', line)));
-  article.append(back, createElement('h3', 'guide__title', item.title), text);
-
-  return article;
 }
 
 function createChoice(options, onChange = () => {}) {
@@ -351,7 +254,7 @@ function createConsent() {
   box.type = 'checkbox';
 
   [[terms, 'terms-of-work'], [privacy, 'privacy-policy']].forEach(([link, slug]) => {
-    link.href = `?guide=${slug}`;
+    link.href = `/doc#${slug}`;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
   });
@@ -580,7 +483,7 @@ let renderId = 0;
 let returnFocus = null;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
-async function openSection(name, guideSlug) {
+async function openSection(name) {
   const section = sections[name];
   const id = ++renderId;
   modalTitle.textContent = section.title;
@@ -590,13 +493,13 @@ async function openSection(name, guideSlug) {
   if (!modal.open) modal.showModal();
 
   try {
-    const content = await section.render(guideSlug);
+    const content = await section.render();
     if (id === renderId) modalBody.replaceChildren(content);
   } catch {
     if (id !== renderId) return;
     const retry = createElement('button', 'button', 'Try again');
     retry.type = 'button';
-    retry.addEventListener('click', () => openSection(name, guideSlug));
+    retry.addEventListener('click', () => openSection(name));
     const error = createElement('p', 'form__error', 'Could not load this section. Check your connection.');
     error.setAttribute('role', 'alert');
     const message = createElement('div', 'cards');
@@ -657,7 +560,7 @@ function createBubble(author, text, className) {
 
 function showChat(ticket) {
   const chat = createElement('div', 'chat');
-  const back = createElement('button', 'guide__back', '← Back');
+  const back = createElement('button', 'chat__back', '← Back');
   const head = createElement('div', 'chat__head');
   const messages = createElement('div', 'chat__messages');
 
@@ -665,7 +568,7 @@ function showChat(ticket) {
   back.addEventListener('click', () => openSection('contact'));
 
   head.append(
-    createElement('h3', 'guide__title', `Ticket ${ticket.ticket}`),
+    createElement('h3', 'card__title', `Ticket ${ticket.ticket}`),
     createElement('p', 'card__text', [ticket.type, ticket.created].filter(Boolean).join(' · '))
   );
 
@@ -857,7 +760,15 @@ function addMessage(role, text, targets = []) {
     const chips = createElement('div', 'assistant__chips');
 
     targets.forEach((id) => {
-      const chip = createElement('button', 'assistant__chip', sections[id].title);
+      const { title, href } = sections[id];
+      const chip = createElement(href ? 'a' : 'button', 'assistant__chip', title);
+      if (href) {
+        chip.href = href;
+        chip.target = '_blank';
+        chip.rel = 'noopener noreferrer';
+        chips.append(chip);
+        return;
+      }
       chip.type = 'button';
 
       chip.addEventListener('click', () => {
@@ -1043,7 +954,7 @@ if (params.get('order')) {
     openSection('order');
   }
 } else if (params.get('guide')) {
-  openSection('guides', params.get('guide'));
+  location.replace('/doc#' + encodeURIComponent(params.get('guide')));
 }
 
 const cover = document.querySelector('.hero');

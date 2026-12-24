@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f4f4">
+  <meta name="referrer" content="no-referrer">
+  <title>Documentation — FORMIS</title>
+  <meta name="description" content="Learn how to order a website from FORMIS, prepare your materials, pay, track your order and publish your site.">
+  <link rel="canonical" href="https://formis.space/doc">
+  <link rel="icon" href="/favicon.png" type="image/png">
+  <link rel="preload" href="/pay/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/pay/fonts/inter.css">
+  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/selection.css">
+  <link rel="stylesheet" href="/doc/doc.css?v=1">
+  <script defer src="/assets/studio.js?v=3"></script>
+  <script defer src="/doc/doc.js?v=1"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="diagonal" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19"/></symbol>
+    <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="link" viewBox="0 0 24 24"><path d="m9 15 6-6m-4-2 2.8-2.8a4.25 4.25 0 0 1 6 6L17 13m-4 4-2.8 2.8a4.25 4.25 0 0 1-6-6L7 11"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M12 6q-5-3-10-1v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
+    <symbol id="order" viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6"/><path d="m17 3 4 4-10 10-5 1 1-5zM15 5l4 4"/></symbol>
+    <symbol id="prepare" viewBox="0 0 24 24"><rect x="8" y="2.5" width="8" height="4.5" rx="1.5"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2m-7 9 2 2 4-5"/></symbol>
+    <symbol id="stages" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+    <symbol id="website" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 9h20M5.6 6.5h.1m2.5 0h.1"/></symbol>
+    <symbol id="card" viewBox="0 0 24 24"><rect x="2" y="4.5" width="20" height="15" rx="3"/><path d="M2 10h20M6 15h4"/></symbol>
+    <symbol id="gift" viewBox="0 0 24 24"><rect x="2" y="8" width="20" height="4" rx="1"/><path d="M4 12v9h16v-9M12 8v13M12 8H8a3 3 0 1 1 3-3zm0 0h4a3 3 0 1 0-3-3z"/></symbol>
+    <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4 2.85c-1 .4-1 1-1 2m0 3.2h.01"/></symbol>
+    <symbol id="file" viewBox="0 0 24 24"><path d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm8 0v6h6M8 13h8m-8 4h5"/></symbol>
+    <symbol id="privacy" viewBox="0 0 24 24"><path d="M12 2q4 3 9 3v6q0 7-9 11-9-4-9-11V5q5 0 9-3Z"/><path d="m8 12 3 3 5-6"/></symbol>
+  </svg>
+  <header class="header">
+    <a class="brand" href="/" aria-label="FORMIS"><img src="/pay/logo.png" alt="FORMIS" width="1699" height="366"></a>
+    <a class="docs-name" href="/doc">Docs</a>
+    <label class="language">
+      <svg aria-hidden="true"><use href="#globe"/></svg>
+      <span id="language-label">English</span>
+      <svg aria-hidden="true"><use href="#chevron"/></svg>
+      <select id="language" aria-label="Language"></select>
+    </label>
+    <a class="back" href="/"><span>Back to site</span><svg aria-hidden="true"><use href="#diagonal"/></svg></a>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar surface">
+      <button id="toggle" type="button" aria-expanded="false" aria-controls="directory">
+        <svg aria-hidden="true"><use href="#book"/></svg><span>All documents</span>
+        <svg aria-hidden="true"><use href="#chevron"/></svg>
+      </button>
+      <div id="directory">
+        <label class="search">
+          <svg aria-hidden="true"><use href="#search-icon"/></svg>
+          <input type="search" id="search" autocomplete="off" placeholder="Search docs" aria-label="Search docs">
+        </label>
+        <nav id="documents" aria-label="Documents"></nav>
+        <div id="no-results" role="status" hidden><p></p><button type="button">Clear search</button></div>
+      </div>
+    </aside>
+    <article class="reader surface" aria-labelledby="title">
+      <header class="hero">
+        <p id="category">FORMIS</p>
+        <h1 id="title" tabindex="-1">Documentation</h1>
+      </header>
+      <div id="content" aria-busy="true">
+        <noscript>Please enable JavaScript to read the guides.</noscript>
+      </div>
+      <footer class="reader-footer" hidden>
+        <button id="share" type="button"><svg aria-hidden="true"><use href="#link"/></svg><span aria-live="polite">Copy link</span></button>
+        <a id="next"><span></span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      </footer>
+      <input id="share-url" readonly hidden aria-label="Link">
+    </article>
+  </main>
+</body>
+</html>

@@ -3,6 +3,7 @@
     "api/verify.mjs": { "maxDuration": 60 }
   },
   "rewrites": [
+    { "source": "/doc", "destination": "/doc/index.html" },
     { "source": "/int/p/:slug([a-z0-9-]{3,32})", "destination": "/int/p/index.html" },
     { "source": "/int/p/:slug([a-z0-9-]{3,32})/", "destination": "/int/p/index.html" },
     { "source": "/templates/:path*", "destination": "/templates/index.html" }
