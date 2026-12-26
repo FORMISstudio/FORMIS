@@ -1,0 +1,123 @@
+.refs {
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+}
+.refs :is(.btn, .ref-toggle) { width: auto; white-space: nowrap; }
+.refs :is(.input, .field) { min-width: 0; }
+.ref-controls, .ref-fields, .ref-totals, .ref-counts {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+}
+.ref-controls {
+  grid-template-columns: repeat(3,minmax(0,1fr)) auto auto;
+  align-items: stretch;
+}
+.refs .ref-controls .select { font-size: 13px; padding-left: 11px; }
+.ref-editor, .ref-link {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.ref-editor .view__title + .hint { margin-top: -9px; }
+.ref-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.ref-preview {
+  font-size: 13px;
+  background: var(--soft);
+  padding: 12px 14px;
+  border-radius: 10px;
+}
+.refs :is(.ref-url,.ref-preview,.ref-request) {
+  -webkit-user-select: text;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.ref-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: flex-end;
+}
+.ref-totals > div { background: var(--soft); border-radius: 15px; padding: 17px 19px; }
+.ref-totals dt, .ref-counts dt { font-size: 13px; color: var(--muted); line-height: 1.35; }
+.ref-totals dd { margin: 7px 0 0; font-size: 30px; font-weight: 610; line-height: 1.2; letter-spacing: -.04em; }
+.ref-totals > div:first-child { background: #161616; color: white; }
+.ref-totals > div:first-child dt { color: #ddd; }
+.ref-conversion {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin-top: 20px;
+  font-size: 14px;
+}
+.ref-conversion progress {
+  flex: 1;
+  width: 0;
+  height: 6px;
+  appearance: none;
+  border: 0;
+  border-radius: 6px;
+  background: #ededed;
+  overflow: hidden;
+}
+.ref-conversion progress::-webkit-progress-bar { background: #ededed; }
+.ref-conversion progress::-webkit-progress-value { background: #161616; border-radius: 6px; }
+.ref-conversion progress::-moz-progress-bar { background: #161616; border-radius: 6px; }
+.ref-notes { font-size: 13px; color: var(--muted); margin-top: -9px; }
+.ref-notes summary { width: fit-content; cursor: pointer; }
+.ref-notes p { margin-top: 8px; max-width: 80ch; }
+.ref-list { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; }
+.ref-list .view__title { margin-bottom: 3px; font-size: 19px; }
+.ref-link {
+  grid-template-columns: minmax(0,1fr) auto auto;
+  align-items: center;
+  gap: 14px 24px;
+}
+.ref-info { display: grid; gap: 5px; }
+.ref-url { font-size: 14px; font-weight: 570; }
+.ref-new { font-size: 12px; font-weight: 600; }
+.ref-toggle {
+  font-size: 13px;
+  min-height: 40px;
+  text-underline-offset: 3px;
+  text-decoration: underline;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--muted);
+}
+.ref-toggle:hover, .ref-notes summary:hover { color: #111; }
+.ref-counts { grid-template-columns: repeat(3, auto); gap: 20px; }
+.ref-counts dt { font-size: 12px; }
+.ref-counts dd { font-size: 16px; font-weight: 600; margin: 3px 0 0; }
+.ref-request {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto auto;
+  align-items: center;
+  gap: 8px 20px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  font-size: 14px;
+}
+@container (max-width: 830px) {
+  .ref-controls { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .ref-controls .btn:nth-child(5) { grid-column: span 2; }
+  .ref-link { grid-template-columns: minmax(0,1fr) auto; }
+  .ref-counts { grid-row: 2; grid-column: 1 / -1; }
+}
+@container (max-width: 620px) {
+  .ref-controls, .ref-totals { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .ref-controls .btn:nth-child(5) { grid-column: 1 / -1; }
+  .ref-fields, .ref-link { grid-template-columns: minmax(0,1fr); }
+  .ref-totals > div { padding: 13px; display: grid; align-content: space-between; }
+  .ref-totals dt { font-size: 12px; }
+  .ref-totals dd { font-size: 26px; }
+  .ref-actions { justify-content: flex-start; flex-wrap: wrap; }
+  .ref-link, .ref-editor { padding: 14px; }
+  .ref-request { grid-template-columns: minmax(0,1fr) auto; column-gap: 10px; }
+  .ref-request .status { grid-row: 1; grid-column: 2; justify-self: end; }
+  .ref-counts { gap: 8px; }
+  .ref-conversion { gap: 8px; font-size: 13px; }
+}

@@ -102,7 +102,7 @@
 
   // ---------- Auth session (admin only) ----------
 
-  const SESSION_KEY = 'fpi.session';
+  const SESSION_KEY = document.currentScript?.dataset.sessionKey || 'fpi.session';
   let session = null;
   let refreshing = null;
 

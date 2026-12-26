@@ -265,6 +265,7 @@ function createConsent() {
   return { node, box };
 }
 function renderOrder() {
+  window.FormisReferrals?.open();
   const form = createElement('form', 'form');
   form.noValidate = true;
 
@@ -346,7 +347,7 @@ function renderOrder() {
     submit.textContent = 'Sending…';
 
     try {
-      const { code, promo: promoStatus, discount, rubPlan } = await post(data);
+      const { code, promo: promoStatus, discount, rubPlan } = await (window.FormisReferrals?.order(data) ?? post(data));
       const view = createSuccess(data.messenger, code, promoStatus, rubPlan);
 
       if (promoStatus === 'applied') {
@@ -360,8 +361,10 @@ function renderOrder() {
       if (!form.isConnected) return;
       modalBody.replaceChildren(view);
       modalBody.scrollTop = 0;
-    } catch {
-      error.textContent = 'Could not send the form. Check your connection and try again.';
+    } catch (err) {
+      error.textContent = err.message === 'order_unknown'
+        ? 'We could not confirm your request. Please use Contact us before submitting again.'
+        : 'Could not send the form. Check your connection and try again.';
       submit.disabled = false;
       submit.textContent = 'Send request';
     }
