@@ -1,7 +1,7 @@
 // Owner-only referral dashboard in FORMIS Work.
 (() => {
   'use strict';
-  const {make, button, t, icon, rpc, copyButton, locale, config} = window.FPI;
+  const {make, button, t, icon, rpc, copyButton, copyText, locale, config} = window.FPI;
   const urlFor = path => new URL('/r/' + path, config.siteUrl).href;
   const slug = /^[a-z0-9][a-z0-9-]{0,30}[a-z0-9]$/;
   const small = 'btn btn--sm';
@@ -113,6 +113,57 @@
     return details;
   }
 
+  async function copyForOutreach(url) {
+    if (navigator.clipboard?.write && window.ClipboardItem) {
+      // Leave the globe outside the link. Telegram may strip formatting covering the entire message.
+      const link = make('a','',new URL(url).hostname);
+      link.href = url;
+      try {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/html':new Blob(['🌐 ',link.outerHTML],{type:'text/html'}),
+          'text/plain':new Blob([url],{type:'text/plain'})
+        })]);
+        return 'Copied';
+      } catch {
+        // Some browsers support only plain text. Keep the referral path intact.
+      }
+    }
+    return await copyText(url) ? 'Full URL copied' : 'Select and copy';
+  }
+
+  function outreachButton(url, address) {
+    const node = button('','ref-mail');
+    const label = make('span','',t('Copy for outreach'));
+    const feedback = make('span');
+    feedback.setAttribute('role','status');
+    node.title = t('Paste 🌐 formis.space as a link. Plain text fields receive the full referral URL.');
+    node.append(label,feedback);
+    let timer;
+    node.onclick = async () => {
+      if (node.disabled) return;
+      node.disabled = true;
+      clearTimeout(timer);
+      const status = await copyForOutreach(url);
+      node.disabled = false;
+      if (!node.isConnected) return;
+      if (status === 'Select and copy') {
+        address.textContent = url;
+        const range = document.createRange();
+        range.selectNodeContents(address);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      }
+      label.classList.add('ref-mail-hidden');
+      feedback.textContent = t(status);
+      timer = setTimeout(() => {
+        feedback.textContent = '';
+        label.classList.remove('ref-mail-hidden');
+      },2200);
+    };
+    return node;
+  }
+
   function linksTable(links, update, created) {
     const section = make('section','ref-list');
     section.append(make('h2','view__title',t('Links by source')));
@@ -120,7 +171,8 @@
       const item = make('div','ref-link');
       const info = make('div','ref-info');
       const url = urlFor(row.path);
-      info.append(make('span','ref-url',url.replace(/^https?:\/\//,'')));
+      const address = make('span','ref-url',url.replace(/^https?:\/\//,''));
+      info.append(address);
       const last = row.latest ? t('Last visit') + ' · ' + date.format(new Date(row.latest)) : t('No visits yet');
       info.append(make('span','hint',row.active ? last : t('Paused') + ' · ' + last));
       if (row.path === created) info.prepend(make('span','ref-new',t('Link created')));
@@ -131,7 +183,7 @@
         counts.append(pair);
       }
       const actions = make('div','ref-actions');
-      if (row.active) actions.append(copyButton(url,t('Copy'),ghost));
+      if (row.active) actions.append(copyButton(url,t('Copy'),ghost),outreachButton(url,address));
       const toggle = button(t(row.active ? 'Pause link' : 'Resume link'), 'ref-toggle',
         () => update(row.active ? 'pause' : 'resume',row.path));
       actions.append(toggle);
